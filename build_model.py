@@ -206,8 +206,9 @@ wsQ.freeze_panes = "A2"
 # ================================================================= INPUTS
 ws = wsI
 put(ws, "A1", "INPUTS & ASSUMPTIONS", f_title)
-put(ws, "A2", "Blue-on-yellow cells are inputs. Everything else is calculated. FY27 amounts come from the QuickBooks import.", f_sub)
-ws.column_dimensions["A"].width = 46
+put(ws, "A2", "Blue-on-yellow cells are inputs. Everything else is calculated. FY27 = the QuickBooks budget (adjust lines on Forecast Detail column P); growth assumptions apply to FY28 onward.", f_sub)
+put(ws, "A3", "School name", f_bold); inp(ws, "C3", "Trinity Presbyterian School")
+ws.column_dimensions["A"].width = 50
 for c in range(2, 17):
     ws.column_dimensions[L(c)].width = 12.5
 R_LBL, R_END, R_START = 4, 5, 6
@@ -224,16 +225,19 @@ for i, c in enumerate(YC):
     put(ws, f"{c}{R_START}", f"=EOMONTH({c}{R_END},-12)+1", fmt="m/d/yyyy")
 R_TUIT, R_SAL, R_BEN, R_INFL, R_YLD, R_DEBTEND, R_DEBTMO, R_INTBASE = 9, 10, 11, 12, 13, 14, 15, 16
 section(ws, 8, "Growth assumptions", 7)
-rows = [(R_TUIT, "Tuition rate increase %", [0.04, 0.05, 0.045, 0.045, 0.04], "FY27 shown for reference; rates already set in the budget"),
-        (R_SAL, "Salary increase %", [0.025, 0.03, 0.03, 0.03, 0.03], "Applies to lines using the 'Salary' method"),
-        (R_BEN, "Benefits cost increase % (medical, dental)", [0.03, 0.03, 0.03, 0.03, 0.03], "Lines using the 'Benefits' method"),
-        (R_INFL, "General inflation %", [0.03, 0.03, 0.03, 0.03, 0.03], "Lines using 'Inflation' and 'Per Student'"),
+rows = [(R_TUIT, "Tuition rate increase %", [0.04, 0.05, 0.045, 0.045, 0.04], "Raises the grade rates on Enrollment (FY28+). FY27 is already in the budget: grey = reference only"),
+        (R_SAL, "Salary increase %", [0.025, 0.03, 0.03, 0.03, 0.03], "Lines using the 'Salary' method (FY28+; FY27 grey = reference only)"),
+        (R_BEN, "Benefits cost increase % (medical, dental)", [None, 0.03, 0.03, 0.03, 0.03], "Lines using the 'Benefits' method"),
+        (R_INFL, "General inflation %", [None, 0.03, 0.03, 0.03, 0.03], "Lines using 'Inflation' and 'Per Student'"),
         (R_YLD, "Yield on interest-earning balances %", [None, 0.014, 0.014, 0.014, 0.014], "Applied to prior year-end balances; 'Reserve Yield' method")]
 for r, lab, vals, note in rows:
     put(ws, f"A{r}", lab)
     for c, v in zip(YC, vals):
         if v is not None:
-            inp(ws, f"{c}{r}", v, PCT)
+            if c == YC[0]:      # FY27 is the QuickBooks budget: growth % is shown for reference and drives nothing
+                put(ws, f"{c}{r}", v, Font(name=FONT, size=10, italic=True, color="808080"), PCT)
+            else:
+                inp(ws, f"{c}{r}", v, PCT)
     put(ws, f"H{r}", note, f_sub)
 put(ws, f"A{R_DEBTEND}", "Final mortgage payment date")
 inp(ws, f"C{R_DEBTEND}", dt.date(2029, 10, 31), "m/d/yyyy")
@@ -253,7 +257,7 @@ for i, t in enumerate(h):
 hdr_row(ws, R_IT + 1, 1, 14)
 ws.row_dimensions[R_IT + 1].height = 40
 IT1, IT2 = R_IT + 2, R_IT + 11      # rows 20..29
-seed = {0: ("Additional Lower School teacher (per prior model: +$50k/yr)", "Operating", "Y", 0, [0, 50000, 100000, 150000, 200000], [0] * 5),
+seed = {0: ("Additional LS teacher (prior model: +$50k/yr)", "Operating", "Y", 0, [0, 50000, 100000, 150000, 200000], [0] * 5),
         1: ("Lower School reconfiguration (enter cost)", "Capital", "Y", 0, [0, 0, 0, 0, 0], [0] * 5)}
 for i, r in enumerate(range(IT1, IT2 + 1)):
     s = seed.get(i)
@@ -316,8 +320,8 @@ for c in YC:
 # --- opening balances
 R_OB = R_RFT + 2
 section(ws, R_OB, "Opening cash & reserve balances", 7)
-put(ws, f"A{R_OB+1}", "Balances as of (start of FY27 = 6/30/2026 recommended)")
-inp(ws, f"B{R_OB+1}", dt.date(2026, 6, 30), "m/d/yyyy")
+put(ws, f"A{R_OB+1}", "Enter balances as of (day before the first fiscal month)")
+put(ws, f"B{R_OB+1}", f"=C{R_START}-1", f_bold, "m/d/yyyy")
 for i, t in enumerate(["Account", "Available for operations? (Y/N)", "Earns interest? (Y/N)", "Balance"]):
     put(ws, f"{L(i+1)}{R_OB+2}", t)
 hdr_row(ws, R_OB + 2, 1, 4)
@@ -348,7 +352,7 @@ put(ws, f"H{R_INTBASE}", "Opening earning balances + reserve funding to date", f
 # --- payment plans
 R_PP = R_OBE + 2
 section(ws, R_PP, "Tuition payment plans (drives monthly cash receipts)", 16)
-for i, t in enumerate(["Plan", "Families", "% of tuition"]):
+for i, t in enumerate(["Plan", "Students", "% of tuition"]):
     put(ws, f"{L(i+1)}{R_PP+1}", t)
 hdr_row(ws, R_PP + 1, 1, 3)
 PP1 = R_PP + 2
@@ -359,7 +363,7 @@ for i, (n, cnt) in enumerate(plans):
     put(ws, f"A{r}", n); inp(ws, f"B{r}", cnt, "0")
     put(ws, f"C{r}", f"=B{r}/SUM($B${PP1}:$B${PP1+2})", fmt=PCT)
 R_PT = PP1 + 3
-put(ws, f"A{R_PT}", "Total families in plans", f_bold)
+put(ws, f"A{R_PT}", "Total students in plans", f_bold)
 put(ws, f"B{R_PT}", f"=SUM(B{PP1}:B{PP1+2})", f_bold, "0", fill_tot, border=top)
 R_SCH = R_PT + 2
 put(ws, f"A{R_SCH}", "Payment schedule: % of a plan's annual tuition received in each period", f_bold)
@@ -372,10 +376,10 @@ def period_hdr(row, first):
     hdr_row(ws, row, 1, 16)
 period_hdr(R_SCH + 1, "Plan")
 SCH1 = R_SCH + 2
-sched = {0: {1: 1.0},
-         1: {0: .25, 3: .25, 5: .25, 8: .25},   # index into 0-based period list
-         2: {0: 1 / 12, 1: 1 / 12, **{i: 1 / 12 for i in range(2, 12)}}}
-sched[1] = {0: .25, 3: .25, 6: .25, 9: .25}      # May(prior), Aug, Nov, Feb
+# share of a plan's annual tuition received in each period (index into `periods`: 0 = prior May, 1 = prior Jun, 2 = Jul ... 13 = Jun)
+sched = {0: {1: 1.0},                                    # Plan A: one payment by June 30
+         1: {0: .25, 3: .25, 6: .25, 9: .25},            # Plan B: May (prior year), Aug, Nov, Feb
+         2: {i: 1 / 12 for i in range(0, 12)}}           # Plan C: 12 payments, May (prior year) through April
 for i in range(3):
     r = SCH1 + i
     put(ws, f"A{r}", plans[i][0].split(" - ")[0])
@@ -490,7 +494,7 @@ AS_H, AS1 = 48, 49
 HR_T, HR_H, HR1 = 70, 71, 72
 HR_TOT, HR_LS, HR_MS, HR_US = HR1 + 15, HR1 + 16, HR1 + 17, HR1 + 18
 HR_YOY = HR_US + 1
-PR_T, PR_H, PR1 = HR_YOY + 5, HR_YOY + 6, HR_YOY + 7      # progression block
+PR_T, PR_H, NPR1 = HR_YOY + 5, HR_YOY + 6, HR_YOY + 7      # progression block
 def yr_hdr(row, first):
     put(ws, f"A{row}", first)
     for i, c in enumerate(SC):
@@ -502,7 +506,12 @@ for gi, g in enumerate(grades):
     r = E1 + gi
     ar = AS1 + gi
     put(ws, f"A{r}", g)
-    inp(ws, f"B{r}", enr27[gi], "#,##0")
+    if gi == 0:
+        put(ws, f"B{r}", f"=K{HR1}-B{E1+1}", fmt="#,##0")          # K-3 total (history) less the 3-day program
+    elif gi == 1:
+        inp(ws, f"B{r}", enr27[1], "#,##0")                          # K-3 3-day headcount (part of the K3 total)
+    else:
+        put(ws, f"B{r}", f"=K{HR1+gi-1}", fmt="#,##0")               # latest history column
     for i in range(1, 5):
         X, P = SC[i], SC[i - 1]
         if gi in (0, 1):
@@ -515,7 +524,7 @@ for gi, g in enumerate(grades):
 put(ws, f"A{E_TOT}", "Total enrollment", f_bold)
 put(ws, f"A{E_TOT+1}", "  Change vs prior year")
 put(ws, f"A{R_EG}", "Tuition potential (enrollment x rate)")
-put(ws, f"A{R_EI}", "Tuition index (FY27 = 1.000)", f_bold)
+put(ws, f"A{R_EI}", f'="Tuition index ("&Inputs!{YC[0]}${R_LBL}&" = 1.000)"', f_bold)
 put(ws, f"A{R_EA}", "Average rate per student")
 for i, c in enumerate(SC):
     put(ws, f"{c}{E_TOT}", f"=SUM({c}{E1}:{c}{E1+15})", f_bold, "#,##0", fill_tot, border=top)
@@ -553,7 +562,7 @@ for gi, g in enumerate(grades):
         inp(ws, f"{SC[i]}{r}", new_seed[gi], "0")
     if gi >= 2:
         j = gi - 1                       # history grade index (K4 = 1)
-        put(ws, f"G{r}", f"=L{PR1 + j - 1}", fmt="0.000")
+        put(ws, f"G{r}", f"=L{NPR1 + j - 1}", fmt="0.000")
         put(ws, f"H{r}", f'=IF(ISNUMBER(G{r}),MIN(1,G{r}),"")', fmt=PCT)
         put(ws, f"I{r}", f'=IF(ISNUMBER(G{r}),ROUND(MAX(0,G{r}-1)*AVERAGE(F{HR1+j-1}:J{HR1+j-1}),0),"")', fmt="0")
     elif gi == 0:
@@ -561,7 +570,7 @@ for gi, g in enumerate(grades):
 put(ws, f"A{AS1+16}", "K-4 is fed by both K-3 programs. Retention is the share of the prior grade that advances; new students are additions.", f_sub)
 put(ws, f"A{AS1+17}", "Suggestions (cols G:I) come from the history below: retention = net progression capped at 100%; any surplus above 100% = new students. K-3 suggestion = last-3-yr average K3 headcount (both programs).", f_sub)
 # --- history
-put(ws, f"A{HR_T}", "Enrollment history by grade (actual headcount)", f_bold)
+put(ws, f"A{HR_T}", "Enrollment history by grade (actual headcount) - the latest column drives FY27 enrollment above", f_bold)
 put(ws, f"A{HR_H}", "Grade")
 for c in range(10):
     inp(ws, f"{L(2+c)}{HR_H}", HY[c])
@@ -573,7 +582,7 @@ for j, g in enumerate(hgrades):
     r = HR1 + j
     put(ws, f"A{r}", g)
     for c in range(10):
-        inp(ws, f"{HC[c]}{r}", hist[j][c] if hist else None, "#,##0")
+        inp(ws, f"{HC[c]}{r}", hist[j][c] if hist else ((enr27[0] + enr27[1] if j == 0 else enr27[j + 1]) if c == 9 else None), "#,##0")
 for rr, lab, a, b in ((HR_LS, "Lower school (K3-5th)", HR1, HR1 + 7), (HR_MS, "Middle school (6th-8th)", HR1 + 8, HR1 + 10),
                       (HR_US, "Upper school (9th-12th)", HR1 + 11, HR1 + 14)):
     put(ws, f"A{rr}", lab)
@@ -594,14 +603,14 @@ for c in range(1, 10):
 put(ws, f"L{PR_H}", "Last 5 avg"); put(ws, f"M{PR_H}", "Last 3 avg")
 hdr_row(ws, PR_H, 1, 13)
 for j in range(1, 15):
-    r = PR1 + j - 1
+    r = NPR1 + j - 1
     put(ws, f"A{r}", hgrades[j])
     for c in range(1, 10):
         put(ws, f"{HC[c]}{r}", f'=IFERROR({HC[c]}{HR1+j}/{HC[c-1]}{HR1+j-1},"")', fmt="0.00")
     put(ws, f"L{r}", f'=IFERROR(AVERAGE(G{r}:K{r}),"")', f_bold, "0.000")
     put(ws, f"M{r}", f'=IFERROR(AVERAGE(I{r}:K{r}),"")', fmt="0.000")
 # --- chart: history + model forecast (scatter so each series keeps its own x range)
-CH0 = PR1 + 16
+CH0 = NPR1 + 16
 grey = Font(name=FONT, size=8, color="808080")
 put(ws, f"A{CH0}", "Chart data (do not edit)", grey)
 put(ws, f"A{CH0+1}", "Fiscal year ending", grey); put(ws, f"A{CH0+2}", "Actual enrollment", grey); put(ws, f"A{CH0+3}", "Model forecast", grey)
@@ -641,16 +650,21 @@ ws.freeze_panes = "B5"
 # ================================================================= FORECAST DETAIL
 ws = wsF
 put(ws, "A1", "FORECAST DETAIL - by QuickBooks account", f_title)
-put(ws, "A2", "FY27 = QuickBooks budget import. Choose a forecast method per line (column E). Use 'Manual' + columns L:O to type amounts directly.", f_sub)
+put(ws, "A2", "FY27 = QuickBooks budget (column Q) unless you type an override in column P. FY28+ use the method in column E ('Manual' uses columns L:O; 'Trend' uses the Trend tab).", f_sub)
+put(ws, "A3", "To add an account, type its key (account number or label exactly as on the import) in the first blank row at the bottom and fill columns A:F. Orange FY27 cells have an override.", f_sub)
 hd = ["Type", "Major Category", "Key", "Description", "Method", "Cash Timing"] + [f"=Inputs!{c}${R_LBL}" for c in YC] + \
-     [f'="Manual "&Inputs!{c}${R_LBL}' for c in YC[1:]]
+     [f'="Manual "&Inputs!{c}${R_LBL}' for c in YC[1:]] + [f'=Inputs!{YC[0]}${R_LBL}&" override"', f'=Inputs!{YC[0]}${R_LBL}&" per QuickBooks"']
 for i, t in enumerate(hd):
     put(ws, f"{L(i+1)}7", t)
-hdr_row(ws, 7, 1, 15)
+hdr_row(ws, 7, 1, 17)
 ws.row_dimensions[7].height = 30
+put(ws, "F3", "Forecast year #", Font(name=FONT, size=8, color="808080"))
+for _i, _c in enumerate(FY):
+    put(ws, f"{_c}3", _i, Font(name=FONT, size=8, color="808080"), "0")
 put(ws, "D4", "Total enrollment", f_bold); put(ws, "D5", "Tuition index", f_bold); put(ws, "D6", "Salary-method lines total", f_bold)
 D1 = 8
-DN = D1 + len(lines) - 1
+SPARE = 25
+DN = D1 + len(lines) + SPARE - 1       # last row of the table (includes blank rows for new accounts)
 DL = 400
 for i, c in enumerate(FY):
     put(ws, f"{c}4", f"=Enrollment!{SC[i]}{E_TOT}", fmt="#,##0")
@@ -661,42 +675,52 @@ for i, c in enumerate(FY):
         put(ws, f"{c}6", f"={FY[i-1]}6*(1+Inputs!{YC[i]}${R_SAL})", fmt=NUM)
 
 def trend_expr(r, i, P, IC):
-    """FY28 = Trend tab recommendation (falls back to flat); later years = prior x (1 + inflation)."""
-    if i == 1:
-        return f'IF($E{r}="Trend",IF(ISNUMBER(Trend!$Q{TR1 + r - D1}),Trend!$Q{TR1 + r - D1},{P}{r}),{P}{r})'
-    return f'IF($E{r}="Trend",{P}{r}*(1+Inputs!{IC}${R_INFL}),{P}{r})'
+    """Same formula in every year: forecast year 1 (row 3) = Trend tab recommendation looked up by key (falls back to flat);
+    later years = prior x (1 + inflation)."""
+    X = FY[i]
+    look = f"INDEX(Trend!$Q${TR1}:$Q${DL + 200},MATCH($C{r},Trend!$C${TR1}:$C${DL + 200},0))"
+    return (f'IF($E{r}="Trend",IF({X}$3=1,IFERROR(IF(ISNUMBER({look}),{look},{P}{r}),{P}{r}),{P}{r}*(1+Inputs!{IC}${R_INFL})),{P}{r})')
 
-for n, l in enumerate(lines):
+for n in range(len(lines) + SPARE):
     r = D1 + n
-    put(ws, f"A{r}", l["type"]); put(ws, f"B{r}", l["cat"])
-    put(ws, f"C{r}", l["key"], al=Alignment(horizontal="left")); ws[f"C{r}"].number_format = "@"
-    put(ws, f"D{r}", l["desc"])
-    inp(ws, f"E{r}", l["method"]); inp(ws, f"F{r}", l["profile"])
-    put(ws, f"G{r}", f"=SUMIFS('QB Import'!$B$1:$B${QN},'QB Import'!$H$1:$H${QN},$C{r},'QB Import'!$G$1:$G${QN},1)", f_link, NUM)
+    l = lines[n] if n < len(lines) else None
+    if l:
+        put(ws, f"A{r}", l["type"]); put(ws, f"B{r}", l["cat"])
+        put(ws, f"C{r}", l["key"], al=Alignment(horizontal="left"))
+        put(ws, f"D{r}", l["desc"])
+        inp(ws, f"E{r}", l["method"]); inp(ws, f"F{r}", l["profile"])
+    else:
+        for col in "ABCDEF":
+            inp(ws, f"{col}{r}")
+    ws[f"C{r}"].number_format = "@"
+    put(ws, f"Q{r}", f"=IF($C{r}=\"\",0,SUMIFS('QB Import'!$B$1:$B${QN},'QB Import'!$H$1:$H${QN},$C{r},'QB Import'!$G$1:$G${QN},1))", f_link, NUM)
+    inp(ws, f"P{r}", None, NUM)
+    put(ws, f"G{r}", f'=IF($C{r}="",0,IF(ISNUMBER($P{r}),$P{r},$Q{r}))', fmt=NUM)
     for i in range(1, 5):
         X, P, IC, M = FY[i], FY[i - 1], YC[i], L(11 + i)
-        f = (f'=IF($E{r}="Manual",{M}{r},IF($E{r}="Flat",{P}{r},IF($E{r}="Inflation",{P}{r}*(1+Inputs!{IC}${R_INFL}),'
+        f = (f'=IF($C{r}="",0,IF($E{r}="Manual",{M}{r},IF($E{r}="Flat",{P}{r},IF($E{r}="Inflation",{P}{r}*(1+Inputs!{IC}${R_INFL}),'
              f'IF($E{r}="Salary",{P}{r}*(1+Inputs!{IC}${R_SAL}),IF($E{r}="Benefits",{P}{r}*(1+Inputs!{IC}${R_BEN}),'
              f'IF($E{r}="Per Student",{P}{r}*{X}$4/{P}$4*(1+Inputs!{IC}${R_INFL}),IF($E{r}="Enrollment",{P}{r}*{X}$4/{P}$4,'
              f'IF($E{r}="Tuition Index",{P}{r}*{X}$5/{P}$5,IF($E{r}="% of Salaries",IF($G$6=0,0,$G{r}/$G$6*{X}$6),'
              f'IF($E{r}="Debt",$G{r}*Inputs!{IC}${R_DEBTMO}/12,IF($E{r}="Reserve Yield",Inputs!{IC}${R_YLD}*Inputs!{IC}${R_INTBASE},'
-             + trend_expr(r, i, P, IC) + ')))))))))))')
+             + trend_expr(r, i, P, IC) + '))))))))))))')
         put(ws, f"{X}{r}", f, fmt=NUM)
-        mv = l["manual"][i - 1] if l["manual"] else None
+        mv = l["manual"][i - 1] if (l and l["manual"]) else None
         inp(ws, f"{M}{r}", mv, NUM)
 # validations (whole editable block through row 400 so new accounts can be added)
 dvm = DataValidation(type="list", formula1='"' + ",".join(METHODS) + '"', allow_blank=True)
 dvp = DataValidation(type="list", formula1='"' + ",".join(PROFILES) + '"', allow_blank=True)
-ws.add_data_validation(dvm); ws.add_data_validation(dvp)
-dvm.add(f"E{D1}:E{DL}"); dvp.add(f"F{D1}:F{DL}")
-put(ws, f"A{DN+2}", "To add an account: insert a row above this note (inside the table), fill columns A:F, copy G:K formulas down from the row above.", f_sub)
-widths = dict(A=9, B=30, C=13, D=44, E=15, F=13)
+dvt = DataValidation(type="list", formula1='"Revenue,Expense"', allow_blank=True)
+ws.add_data_validation(dvm); ws.add_data_validation(dvp); ws.add_data_validation(dvt)
+dvm.add(f"E{D1}:E{DN}"); dvp.add(f"F{D1}:F{DN}"); dvt.add(f"A{D1}:A{DN}")
+ws.conditional_formatting.add(f"G{D1}:G{DN}", FormulaRule(formula=[f"ISNUMBER($P{D1})"], fill=PatternFill("solid", bgColor="FCE4D6")))
+widths = dict(A=9, B=30, C=13, D=44, E=15, F=13, P=14, Q=14)
 for k, v in widths.items():
     ws.column_dimensions[k].width = v
 for c in "GHIJKLMNO":
     ws.column_dimensions[c].width = 13
 ws.freeze_panes = "E8"
-ws.auto_filter.ref = f"A7:O{DN}"
+ws.auto_filter.ref = f"A7:Q{DN}"
 
 # ================================================================= CASH FLOW
 ws = wsC
@@ -711,7 +735,7 @@ for c in CF:
 # CF Summary row map (defined here because Cash Flow reads the profile block)
 CS_H = 3
 S_BEG, S_REC, S_DIS, S_NET, S_CAP, S_TRF, S_END, S_RES, S_TOT, S_LOW, S_LOWM, S_DAYS = range(4, 16)
-SUP_H = 20
+SUP_H = 28
 SUP_REV1 = SUP_H + 2       # 22..26
 SUP_EXP1 = SUP_H + 9       # 29..33
 # rows
@@ -792,7 +816,7 @@ ws.freeze_panes = "B6"
 # ================================================================= CF SUMMARY
 ws = wsCS
 put(ws, "A1", "CASH FLOW SUMMARY (annual)", f_title)
-ws.column_dimensions["A"].width = 50
+ws.column_dimensions["A"].width = 52
 for c in "BCDEFG":
     ws.column_dimensions[c].width = 14
 put(ws, f"A{CS_H}", "Fiscal year")
@@ -806,23 +830,36 @@ labels = {S_BEG: "Operating cash - beginning of year", S_REC: "Cash receipts", S
 for r, t in labels.items():
     put(ws, f"A{r}", t, f_bold if r in (S_NET, S_END, S_TOT) else f_norm)
 CFR = lambda row: f"'Cash Flow'!$B${row}:${CF[-1]}${row}"
-def yr_slice(row, i):  # i = 0-based FY index -> INDEX():INDEX() slice
-    return f"INDEX({CFR(row)},{i*12+1}):INDEX({CFR(row)},{i*12+12})"
+put(ws, "A2", "Fiscal year #", Font(name=FONT, size=8, color="808080"))
 for i, c in enumerate(SC):
-    put(ws, f"{c}{S_BEG}", f"=INDEX({CFR(R_OBEG)},{i*12+1})", fmt=NUM)
-    put(ws, f"{c}{S_REC}", f"=SUM({yr_slice(R_RECT, i)})", fmt=NUM)
-    put(ws, f"{c}{S_DIS}", f"=SUM({yr_slice(R_DIST, i)})", fmt=NUM)
+    put(ws, f"{c}2", i + 1, Font(name=FONT, size=8, color="808080"), "0")
+def yr_slice(row, c):  # the 12 months of the fiscal year number in {c}$2
+    return f"INDEX({CFR(row)},({c}$2-1)*12+1):INDEX({CFR(row)},{c}$2*12)"
+for i, c in enumerate(SC):
+    put(ws, f"{c}{S_BEG}", f"=INDEX({CFR(R_OBEG)},({c}$2-1)*12+1)", fmt=NUM)
+    put(ws, f"{c}{S_REC}", f"=SUM({yr_slice(R_RECT, c)})", fmt=NUM)
+    put(ws, f"{c}{S_DIS}", f"=SUM({yr_slice(R_DIST, c)})", fmt=NUM)
     put(ws, f"{c}{S_NET}", f"={c}{S_REC}+{c}{S_DIS}", f_bold, NUM, fill_tot, border=top)
-    put(ws, f"{c}{S_CAP}", f"=SUM({yr_slice(R_CAP, i)})", fmt=NUM)
-    put(ws, f"{c}{S_TRF}", f"=SUM({yr_slice(R_TRN, i)})", fmt=NUM)
-    put(ws, f"{c}{S_END}", f"=INDEX({CFR(R_OEND)},{i*12+12})", f_bold, NUM, fill_tot, border=top)
-    put(ws, f"{c}{S_RES}", f"=INDEX({CFR(R_REND)},{i*12+12})", fmt=NUM)
+    put(ws, f"{c}{S_CAP}", f"=SUM({yr_slice(R_CAP, c)})", fmt=NUM)
+    put(ws, f"{c}{S_TRF}", f"=SUM({yr_slice(R_TRN, c)})", fmt=NUM)
+    put(ws, f"{c}{S_END}", f"=INDEX({CFR(R_OEND)},{c}$2*12)", f_bold, NUM, fill_tot, border=top)
+    put(ws, f"{c}{S_RES}", f"=INDEX({CFR(R_REND)},{c}$2*12)", fmt=NUM)
     put(ws, f"{c}{S_TOT}", f"={c}{S_END}+{c}{S_RES}", f_bold, NUM, fill_tot, border=topbot)
-    put(ws, f"{c}{S_LOW}", f"=MIN({yr_slice(R_OEND, i)})", fmt=NUM)
-    put(ws, f"{c}{S_LOWM}", f"=INDEX({CFR(R_D)},{i*12}+MATCH({c}{S_LOW},{yr_slice(R_OEND, i)},0))", fmt=DATE, al=Alignment(horizontal="right"))
+    put(ws, f"{c}{S_LOW}", f"=MIN({yr_slice(R_OEND, c)})", fmt=NUM)
+    put(ws, f"{c}{S_LOWM}", f"=INDEX({CFR(R_D)},({c}$2-1)*12+MATCH({c}{S_LOW},{yr_slice(R_OEND, c)},0))", fmt=DATE, al=Alignment(horizontal="right"))
     put(ws, f"{c}{S_DAYS}", f"=IF(Summary!{c}$24=0,0,{c}{S_TOT}/(Summary!{c}$24/365))", fmt="0")
+# --- bridge from P&L to cash
+S_BR = S_DAYS + 2
+put(ws, f"A{S_BR}", "Reconciliation: P&L net revenue to operating cash flow", f_bold)
+put(ws, f"A{S_BR+1}", "Net revenue (Summary)"); put(ws, f"A{S_BR+2}", "Cash timing (prepaid tuition & fees)")
+put(ws, f"A{S_BR+3}", "Net operating cash flow"); put(ws, f"A{S_BR+4}", "Check (should be 0)", f_sub)
+for i, c in enumerate(SC):
+    put(ws, f"{c}{S_BR+1}", f"=Summary!{c}30", fmt=NUM)
+    put(ws, f"{c}{S_BR+2}", f"={c}{S_REC}-(Summary!{c}15+Summary!{c}27)", fmt=NUM)   # Summary row 15 = Total Revenue, row 27 = Other Revenue
+    put(ws, f"{c}{S_BR+3}", f"={c}{S_NET}", f_bold, NUM, fill_tot, border=top)
+    put(ws, f"{c}{S_BR+4}", f"=ROUND({c}{S_BR+1}+{c}{S_BR+2}-{c}{S_BR+3},0)", f_sub, NUM)
 ws.conditional_formatting.add(f"B{S_LOW}:F{S_LOW}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
-put(ws, f"A{S_DAYS+2}", "Cash flow is on a cash basis: tuition follows the payment-plan profile, prepayments for next year (May/June) are included.", f_sub)
+put(ws, f"A{S_BR+6}", "Cash flow is on a cash basis: tuition follows the payment-plan profile; May/June collections for the next year are included.", f_sub)
 # supporting block
 put(ws, f"A{SUP_H-1}", "Supporting calculation: annual amounts by cash-timing profile (feeds the monthly Cash Flow tab)", f_bold)
 put(ws, f"A{SUP_H}", "Revenue lines")
@@ -837,7 +874,11 @@ for pi, p in enumerate(PROFILES):
         r = base_row + pi
         put(ws, f"A{r}", f"  {p}")
         for i, c in enumerate(SC):
-            put(ws, f"{c}{r}", f"=SUMIFS('Forecast Detail'!{FY[i]}${D1}:{FY[i]}${DL},'Forecast Detail'!$A${D1}:$A${DL},\"{typ}\",'Forecast Detail'!$F${D1}:$F${DL},\"{p}\")", fmt=NUM)
+            f = f"=SUMIFS('Forecast Detail'!{FY[i]}${D1}:{FY[i]}${DL},'Forecast Detail'!$A${D1}:$A${DL},\"{typ}\",'Forecast Detail'!$F${D1}:$F${DL},\"{p}\")"
+            if p == "Even":   # import accounts not yet in Forecast Detail are held flat (same treatment as the Summary)
+                secs = ("Revenue", "Other Revenue") if typ == "Revenue" else ("Expense", "Other Expense")
+                f += "".join(f"+SUMIFS('QB Import'!$B$1:$B${QN},'QB Import'!$I$1:$I${QN},\"UNMAPPED\",'QB Import'!$E$1:$E${QN},\"{sc}\")" for sc in secs)
+            put(ws, f"{c}{r}", f, fmt=NUM)
         put(ws, f"G{r}", f"=F{r}*(1+Inputs!$G${gr})", fmt=NUM)
 ws.freeze_panes = "B4"
 
@@ -847,14 +888,17 @@ ws.column_dimensions["A"].width = 46
 for c in "BCDEF":
     ws.column_dimensions[c].width = 14
 ws.column_dimensions["G"].width = 11
-put(ws, "A1", "TRINITY PRESBYTERIAN SCHOOL", f_title)
+put(ws, "A1", "=UPPER(Inputs!$C$3)", f_title)
 put(ws, "A2", "Five-Year Financial Forecast - Summary by Major Category", Font(name=FONT, size=11, bold=True))
-put(ws, "A3", '="Data check: "&B46', f_sub)
+put(ws, "A3", '="Model check: "&B46', f_sub)
 put(ws, "A5", "")
 for i, c in enumerate(SC):
     put(ws, f"{c}5", f"=Inputs!{YC[i]}${R_LBL}")
 put(ws, "G5", "5-yr CAGR")
 put(ws, "A5", "Fiscal year ending June 30")
+put(ws, "B4", "Budget", f_sub, al=Alignment(horizontal="center"))
+for _c in "CDEF":
+    put(ws, f"{_c}4", "Forecast" if _c == "C" else None, f_sub, al=Alignment(horizontal="left"))
 hdr_row(ws, 5, 1, 7)
 put(ws, "A6", "Enrollment (students)"); put(ws, "A7", "Tuition rate increase"); put(ws, "A8", "Salary increase")
 for i, c in enumerate(SC):
@@ -924,22 +968,29 @@ ws.conditional_formatting.add("B30:F30", CellIsRule(operator="lessThan", formula
 ws.conditional_formatting.add("B38:F38", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, color="C00000")))
 put(ws, "A41", "Source: FY27 = QuickBooks budget import; FY28-FY31 = forecast per Inputs and Forecast Detail. Cash on a cash basis.", f_sub)
 # ---- checks (outside print area)
-put(ws, "A43", "IMPORT CHECKS (not printed)", f_bold)
+put(ws, "A43", "MODEL CHECKS (not printed)", f_bold)
 Q = lambda col: f"'QB Import'!${col}$1:${col}${QN}"
-chk = [(44, "Revenue: import detail vs summary FY27",
-        f'=SUMIFS({Q("B")},{Q("E")},"Revenue",{Q("G")},1)+SUMIFS({Q("B")},{Q("E")},"COGS",{Q("G")},1)-SUM(B11:B{R_REV-1})'),
-       (45, "Expenses: import detail vs summary FY27",
-        f'=SUMIFS({Q("B")},{Q("E")},"Expense",{Q("G")},1)-SUM(B18:B{R_STRAT-1})'),
-       (47, "Other net: import detail vs summary FY27",
-        f'=SUMIFS({Q("B")},{Q("E")},"Other Revenue",{Q("G")},1)-SUMIFS({Q("B")},{Q("E")},"Other Expense",{Q("G")},1)-B29'),
-       (48, "Net Revenue: summary FY27 vs QuickBooks 'Net Revenue' line",
-        f'=IF(COUNTIF({Q("D")},"Net Revenue")=0,0,SUMIFS({Q("B")},{Q("D")},"Net Revenue")-B30)'),
+FDr = lambda col: f"'Forecast Detail'!${col}${D1}:${col}${DL}"
+imp = lambda sec: f'SUMIFS({Q("B")},{Q("E")},"{sec}",{Q("G")},1)'
+chk = [(44, "Revenue: QuickBooks import vs Summary FY27 (excl. overrides)", f'={imp("Revenue")}+{imp("COGS")}-(SUM(B11:B{R_REV-1})-B54)'),
+       (45, "Expenses: QuickBooks import vs Summary FY27 (excl. overrides)", f'={imp("Expense")}-(SUM(B18:B{R_STRAT-1})-B55)'),
+       (47, "Other net: QuickBooks import vs Summary FY27 (excl. overrides)", f'={imp("Other Revenue")}-{imp("Other Expense")}-(B29-(B56-B57))'),
+       (48, "Net Revenue: Summary FY27 (before strategic plan & overrides) vs QuickBooks 'Net Revenue'",
+        f'=IF(COUNTIF({Q("D")},"Net Revenue")=0,0,SUMIFS({Q("B")},{Q("D")},"Net Revenue")-(B30+B{R_STRAT}-(B54-B55+B56-B57)))'),
        (49, "Accounts on import not in Forecast Detail (count)", f'=COUNTIF({Q("I")},"UNMAPPED")'),
-       (50, "Forecast Detail rows with no method (count)", f"=COUNTA('Forecast Detail'!$C${D1}:$C${DL})-COUNTA('Forecast Detail'!$E${D1}:$E${DL})")]
+       (50, "Forecast Detail rows with a key but no method (count)", f"=COUNTA({FDr('C')})-COUNTA({FDr('E')})"),
+       (51, "FY27 overrides in use (count, informational)", f"=COUNT({FDr('P')})"),
+       (52, "Cash flow vs P&L reconciliation (sum of absolute differences)", f"=SUMPRODUCT(ABS('CF Summary'!B{S_BR+4}:F{S_BR+4}))"),
+       (53, "Cash-timing rows on Inputs not totalling 100% (count)",
+        f"=SUMPRODUCT(--(ABS(Inputs!P{PR1}:P{PR1+4}-1)>0.0001))+SUMPRODUCT(--(ABS(Inputs!P{SCH1}:P{SCH1+2}-1)>0.0001))"),
+       (54, "  FY27 override impact: operating revenue", f'=SUMPRODUCT(({FDr("A")}="Revenue")*({FDr("B")}<>"Other Revenue")*({FDr("G")}-{FDr("Q")}))'),
+       (55, "  FY27 override impact: operating expenses", f'=SUMPRODUCT(({FDr("A")}="Expense")*({FDr("B")}<>"Other Expense")*({FDr("G")}-{FDr("Q")}))'),
+       (56, "  FY27 override impact: other revenue", f'=SUMPRODUCT(({FDr("B")}="Other Revenue")*({FDr("G")}-{FDr("Q")}))'),
+       (57, "  FY27 override impact: other expense", f'=SUMPRODUCT(({FDr("B")}="Other Expense")*({FDr("G")}-{FDr("Q")}))')]
 for rr, lab, f in chk:
     put(ws, f"A{rr}", lab); put(ws, f"B{rr}", f, fmt=NUM)
 put(ws, "A46", "Overall status", f_bold)
-put(ws, "B46", '=IF(AND(ABS(B44)<1,ABS(B45)<1,ABS(B47)<1,ABS(B48)<1,B49=0,B50=0),"OK - ties to QuickBooks","CHECK - "&B49&" unmapped account(s); see rows 44-50")', f_bold)
+put(ws, "B46", '=IF(AND(ABS(B44)<1,ABS(B45)<1,ABS(B47)<1,ABS(B48)<1,B49=0,B50=0,B52=0,B53=0),"OK - ties to QuickBooks"&IF(B51>0," ("&B51&" FY27 override(s) in use)",""),"CHECK - see rows 44-53 on this tab")', f_bold)
 ws.conditional_formatting.add("B46", FormulaRule(formula=['LEFT(B46,2)="OK"'], font=Font(name=FONT, bold=True, color="00803C")))
 ws.conditional_formatting.add("B46", FormulaRule(formula=['LEFT(B46,5)="CHECK"'], font=Font(name=FONT, bold=True, color="C00000")))
 ws.print_area = "A1:G41"
@@ -1149,7 +1200,7 @@ for j, c in enumerate(FC):
     put(ws, f"{c}{CHR+3}", f"={c}{R_TEXP}", gfont, NUM)
 from openpyxl.chart import ScatterChart, Reference, Series
 ch = ScatterChart()
-ch.title = "Revenue vs expenses: actuals, FY27 budget and forecast"
+ch.title = "Revenue vs expenses: actuals, current budget and forecast"
 ch.style = 2
 ch.scatterStyle = "lineMarker"
 ch.height, ch.width = 8.5, 26
@@ -1175,35 +1226,35 @@ TR_Y = TR1 - 2
 put(ws, f"A{TR_Y}", "Account-level trend and recommendation", f_bold)
 dh = ["Description", "Type", "Key", "Major category"] + [f"={c}$5" for c in SC] + \
      [f'=Inputs!{YC[0]}${R_LBL}&" Budget"', "Last actual", "Average", "Linear trend", "Growth-based", "Override method",
-      "Method used", f'="Recommended "&Inputs!{YC[1]}${R_LBL}', f'="Model "&Inputs!{YC[1]}${R_LBL}', "Rec vs FY27 budget", "Flag"]
+      "Method used", f'="Recommended "&Inputs!{YC[1]}${R_LBL}', f'="Model "&Inputs!{YC[1]}${R_LBL}', f'="Rec "&Inputs!{YC[1]}${R_LBL}&" vs "&Inputs!{YC[0]}${R_LBL}&" budget"', "Flag"]
 for i, t in enumerate(dh):
     put(ws, f"{L(i+1)}{TR1-1}", t)
 hdr_row(ws, TR1 - 1, 1, 20)
 ws.row_dimensions[TR1 - 1].height = 30
 ECOLS = ["E", "F", "G", "H", "I"]
 rnd, thr, defm = f"Inputs!$C${R_TRR}", f"Inputs!$C${R_TRT}", f"Inputs!$C${R_TRM}"
-for n, l in enumerate(lines):
+for n in range(len(lines) + SPARE):
     t, r = TR1 + n, D1 + n
     for col, src_c in (("A", "D"), ("B", "A"), ("C", "C"), ("D", "B")):
-        put(ws, f"{col}{t}", f"='Forecast Detail'!{src_c}{r}", f_link)
+        put(ws, f"{col}{t}", f'=IF(\'Forecast Detail\'!$C{r}="","",\'Forecast Detail\'!{src_c}{r})', f_link)
     for k, c in enumerate(ECOLS):
-        put(ws, f"{c}{t}", f'=IF(ISNUMBER({SC[k]}$4),SUMIFS({sq(k,"N")},{sq(k,"J")},$C{t},{sq(k,"G")},1),"")', fmt=NUM)
-    put(ws, f"J{t}", f"='Forecast Detail'!G{r}", f_link, NUM)
+        put(ws, f"{c}{t}", f'=IF(OR($C{t}="",NOT(ISNUMBER({SC[k]}$4))),"",SUMIFS({sq(k,"N")},{sq(k,"J")},$C{t},{sq(k,"G")},1))', fmt=NUM)
+    put(ws, f"J{t}", f'=IF($C{t}="","",\'Forecast Detail\'!G{r})', f_link, NUM)
     rng = f"$E{t}:$I{t}"
     firstv = f"INDEX({rng},MATCH($D$3,$B$4:$F$4,0))"
-    put(ws, f"K{t}", f'=IF($B$3=0,"",INDEX({rng},MATCH($F$3,$B$4:$F$4,0)))', fmt=NUM)
-    put(ws, f"L{t}", f'=IF($B$3=0,"",AVERAGE({rng}))', fmt=NUM)
-    put(ws, f"M{t}", f'=IF($B$3<3,"",IFERROR(FORECAST($H$3,{rng},$B$4:$F$4),""))', fmt=NUM)
-    put(ws, f"N{t}", f'=IF($B$3<2,"",IFERROR(IF({firstv}*K{t}>0,K{t}*(K{t}/{firstv})^(($H$3-$F$3)/($F$3-$D$3)),K{t}),K{t}))', fmt=NUM)
+    put(ws, f"K{t}", f'=IF(OR($C{t}="",$B$3=0),"",INDEX({rng},MATCH($F$3,$B$4:$F$4,0)))', fmt=NUM)
+    put(ws, f"L{t}", f'=IF(OR($C{t}="",$B$3=0),"",AVERAGE({rng}))', fmt=NUM)
+    put(ws, f"M{t}", f'=IF(OR($C{t}="",$B$3<3),"",IFERROR(FORECAST($H$3,{rng},$B$4:$F$4),""))', fmt=NUM)
+    put(ws, f"N{t}", f'=IF(OR($C{t}="",$B$3<2),"",IFERROR(IF({firstv}*K{t}>0,K{t}*(K{t}/{firstv})^(($H$3-$F$3)/($F$3-$D$3)),K{t}),K{t}))', fmt=NUM)
     inp(ws, f"O{t}", None)
-    put(ws, f"P{t}", f'=IF(O{t}<>"",O{t},{defm})')
+    put(ws, f"P{t}", f'=IF($C{t}="","",IF(O{t}<>"",O{t},{defm}))')
     x = f'IF(P{t}="Last Actual",K{t},IF(P{t}="Average",L{t},IF(P{t}="Linear Trend",M{t},N{t})))'
     x2 = f"IF(ISNUMBER({x}),{x},K{t})"
-    put(ws, f"Q{t}", f'=IF($B$3=0,"",IF({rnd}>0,ROUND({x2}/{rnd},0)*{rnd},{x2}))', f_bold, NUM)
-    put(ws, f"R{t}", f"='Forecast Detail'!H{r}", f_link, NUM)
+    put(ws, f"Q{t}", f'=IF(OR($C{t}="",$B$3=0),"",IF({rnd}>0,ROUND({x2}/{rnd},0)*{rnd},{x2}))', f_bold, NUM)
+    put(ws, f"R{t}", f'=IF($C{t}="","",\'Forecast Detail\'!H{r})', f_link, NUM)
     put(ws, f"S{t}", f'=IF(Q{t}="","",IF(J{t}=0,"",Q{t}/J{t}-1))', fmt=PCT)
     put(ws, f"T{t}", f'=IF(S{t}="","",IF(ABS(S{t})>{thr},"REVIEW",""))', Font(name=FONT, size=10, bold=True, color="C00000"))
-TN = TR1 + len(lines) - 1
+TN = TR1 + len(lines) + SPARE - 1
 dvo = DataValidation(type="list", formula1='"Last Actual,Average,Linear Trend,Growth"', allow_blank=True)
 ws.add_data_validation(dvo); dvo.add(f"O{TR1}:O{TN}")
 ws.auto_filter.ref = f"A{TR1-1}:T{TN}"
@@ -1231,26 +1282,40 @@ wsC.page_setup.fitToWidth = 0
 
 # ================================================================= READ ME
 ws = wsR
-ws.column_dimensions["A"].width = 120
+ws.column_dimensions["A"].width = 150
+slot_txt = ", ".join(c + "1" for c in SLOT_L)
 txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "TABS",
-       "  Summary          One-page print view by QuickBooks Major Category (the accounts under '1 Tuition and Fees', '1 Salaries and Benefits', etc.).",
-       "  Inputs           All assumptions: growth %, strategic plan initiatives, capital projects, reserve funding, opening cash, payment plans, cash timing.",
-       "  Enrollment       FY27 enrollment and rates by grade; later years roll forward by grade using retention and new-student inputs. Includes 10 years of enrollment history, net progression by grade and history-based suggestions.",
-       "  Forecast Detail  One row per QuickBooks account. Pick a forecast method and cash timing per line.",
+       "  Summary          One-page print view by QuickBooks Major Category, key metrics, and the model checks (rows 43-57, not printed).",
+       "  Inputs           All assumptions: school name, growth %, strategic plan initiatives, capital projects, reserve funding, opening cash, payment plans, cash timing, actuals years.",
+       "  Enrollment       FY27 enrollment comes from the latest history column; later years roll forward by grade. Includes enrollment history, net progression and suggestions.",
+       "  Forecast Detail  One row per QuickBooks account: FY27 (QuickBooks budget or your override), a forecast method for FY28+, and cash timing.",
+       "  Trend            Prior-year actuals by category and by account, four trend methods, and a recommended next-year budget per line.",
        "  Cash Flow        Monthly cash flow, 60 months (5 fiscal years, July-June).",
-       "  CF Summary       Annual cash flow summary, low-point cash and days cash on hand.",
-       "  Trend            Up to 5 prior years of actuals by category and by account, with a recommended next-year budget for every line.",
-       "  Actuals Import  Five paste slots (" + ", ".join(c + "1" for c in SLOT_L) + ") for prior-year QuickBooks P&L exports; years are set on Inputs.",
-       "  Actuals Map      Rules that roll detailed actual accounts into the budget's lines (and EXCLUDE for items such as non-cash depreciation).",
-       "  QB Import        Paste the QuickBooks budget export here (A1). Helper formulas in D:I map every account to its Major Category.", "",
+       "  CF Summary       Annual cash flow, low-point cash, days cash on hand and the bridge from P&L net revenue to cash flow.",
+       "  QB Import        Paste the QuickBooks budget export here (A1). Helper formulas in D:I map every account to its Major Category.",
+       "  Actuals Import   Five paste slots (" + slot_txt + ") for prior-year QuickBooks exports; the fiscal year of each slot is set on Inputs.",
+       "  Actuals Map      Rules that roll detailed actual accounts into the budget's lines (also sign flips and EXCLUDE).", "",
+       "COLOUR CODE",
+       "  Blue text on yellow = input.  Black = formula.  Green = link or import.  Grey italic = reference only.  Orange FY27 cell on Forecast Detail = override in use.", "",
+       "FY27 VERSUS FY28-FY31",
+       "  FY27 is the QuickBooks budget, so growth assumptions, methods and trends do not apply to it. To change an FY27 line, type an amount in Forecast Detail column P (blank = QuickBooks);",
+       "  the override flows to the Summary, the forecast base for FY28+, and the cash flow. The QuickBooks tie-out checks exclude overrides. FY27 enrollment comes from the history.", "",
        "HOW MAJOR CATEGORIES ARE FOUND",
        "  Any row whose label begins with a single digit and a space (e.g. '1 Tuition and Fees') starts a Major Category. Every account beneath it, including",
        "  subgroups such as 'Gross Tuition' or 'Tuition Discounts', rolls up into it until the next such row or the next section (Revenue / Expenditures / Other Revenue / Other Expenditures).",
        "  Rows that carry an amount but have no account number (e.g. 'Food Service') are treated as their own detail line.", "",
        "UPDATING FROM A NEW QUICKBOOKS EXPORT",
-       "  1. Clear QB Import columns A:C, paste the new export at A1.  2. Read the status on Summary!A3.  3. If accounts show as UNMAPPED, add them to Forecast Detail.",
-       "  Unmapped accounts are still counted (held flat) so totals never drop out of the forecast.", "",
+       "  1. Clear QB Import columns A:C, paste the new export at A1.  2. Read the model check on Summary!A3.  3. If accounts show as UNMAPPED, add each to the first blank row of Forecast Detail.",
+       "  Unmapped accounts are still counted (held flat, in both the Summary and the cash flow) so totals never drop out. New major categories need a row on the Summary and in the Trend category table.", "",
+       "USING PRIOR-YEAR ACTUALS",
+       "  1. Inputs: enter the fiscal year of each actuals export (slots 1-5, oldest to newest).  2. Actuals Import: paste each export at its slot (" + slot_txt + ").",
+       "  3. Actuals Map: check how accounts roll into budget lines (own budget line first, then the map, then the budget's lump line for the sub-group or category).",
+       "  4. Trend: review the category trends and the four methods per account (Last Actual, Average, Linear Trend, Growth); pick a default on Inputs or override per line.",
+       "  5. To budget from the recommendation, set a line's method on Forecast Detail to Trend. Actuals must use the same account numbers / category headers as the budget export.", "",
+       "ROLLING FORWARD TO THE NEXT YEAR",
+       "  1. Inputs: change the first fiscal year-end date (all labels follow).  2. QB Import: paste the new budget.  3. Actuals: paste the year just ended into the newest slot and set its year.",
+       "  4. Enrollment: add the new year to the history (shift the columns left) and re-enter rates.  5. Update opening balances and review the methods and manual amounts on Forecast Detail.", "",
        "FORECAST METHODS (Forecast Detail column E)",
        "  Flat              Same as prior year.",
        "  Inflation         Prior year x (1 + general inflation).",
@@ -1258,24 +1323,23 @@ txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "  Benefits          Prior year x (1 + benefits increase).",
        "  Per Student       Prior year x enrollment change x (1 + inflation).",
        "  Enrollment        Prior year x enrollment change.",
-       "  Tuition Index     Prior year x change in the tuition index (enrollment by grade x rate by grade). Calibrated to the QuickBooks FY27 budget.",
+       "  Tuition Index     Prior year x change in the tuition index (enrollment by grade x rate by grade). Calibrated to the FY27 budget.",
        "  % of Salaries     Keeps the FY27 ratio to total 'Salary' lines (payroll taxes, 401K).",
        "  Debt              FY27 amount x months of payments remaining (see final mortgage payment date).",
        "  Reserve Yield     Yield % x prior year-end interest-earning balances (Inputs).",
        "  Trend             FY28 = recommendation from the Trend tab; later years grow with inflation.",
        "  Manual            Type the amount for each year in Forecast Detail columns L:O.", "",
-       "USING PRIOR-YEAR ACTUALS",
-       "  1. Inputs: enter the fiscal year of each actuals export (slots 1-5, oldest to newest).  2. Actuals Import: paste each export at its slot (" + ", ".join(c + "1" for c in SLOT_L) + ").",
-       "  3. Trend: review the category trends and the four methods per account (Last Actual, Average, Linear Trend, Growth); pick a default on Inputs or override per line.",
-       "  4. To budget from the recommendation, set the line's method on Forecast Detail to Trend. Actuals must use the same account numbers / category headers as the budget export.", "",
+       "DEFAULTS CARRIED OVER FROM THE PRIOR MODEL (review them)",
+       "  Building fees drop to $0 after FY27; corporate sponsors 100k / 50k / 0; tuition assistance held at $325k; S4K scholarships 380k then 360k; late fees $3k; tuition increases 5% / 4.5% / 4.5% / 4%; salary raises 3%.", "",
        "SIMPLIFICATIONS TO KNOW ABOUT",
        "  - Mortgage principal and interest are kept as expenses exactly as in QuickBooks; interest is not stepped down as principal is repaid.",
        "  - Interest income is based on prior year-end balances (opening balances + reserve funding), not the monthly cash flow, to avoid circularity.",
-       "  - The cash flow starts July of FY27 from the opening balances on Inputs; May/June collections for FY27 tuition are assumed to be in those balances.",
+       "  - The cash flow starts in the first month of FY27 from the opening balances on Inputs; May/June collections for FY27 tuition are assumed to be in those balances.",
        "  - Scholarship programs (S4K, Choose Act, AOSF) are driven by the method chosen on their own lines, not by student counts.",
        "  - Strategic Plan Initiatives are incremental to the QuickBooks account '500265 Strategic Plan Expenses'."]
+heads = ("TABS", "COLOUR", "FY27", "HOW", "UPDATING", "USING", "ROLLING", "FORECAST", "DEFAULTS", "SIMPLIF")
 for i, t in enumerate(txt, start=1):
-    put(ws, f"A{i}", t, f_title if i == 1 else (f_bold if t.isupper() or t.startswith(("TABS", "HOW", "UPDATING", "FORECAST", "SIMPLIF", "USING")) else f_norm))
+    put(ws, f"A{i}", t, f_title if i == 1 else (f_bold if t.startswith(heads) else f_norm))
 
 wb.save(OUT)
 print("saved", OUT, "lines:", len(lines))
