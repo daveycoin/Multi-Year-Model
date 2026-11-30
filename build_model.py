@@ -9,9 +9,12 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
+import json
+from dashboard import make_dashboard
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 ACTUALS, ENR_PATH = {}, None      # optional: --actuals 2024=file ... --enrollment history.xlsx
+ACTIVE_SCEN, SNAP_PATH = "Base", None   # optional: --scenario Downside --snapshots snapshots.json
 _a, _i = sys.argv[3:], 0
 while _i < len(_a):
     if _a[_i] == "--actuals":
@@ -22,6 +25,12 @@ while _i < len(_a):
             _i += 1
     elif _a[_i] == "--enrollment":
         ENR_PATH = _a[_i + 1]
+        _i += 2
+    elif _a[_i] == "--scenario":
+        ACTIVE_SCEN = _a[_i + 1]
+        _i += 2
+    elif _a[_i] == "--snapshots":
+        SNAP_PATH = _a[_i + 1]
         _i += 2
     else:
         _i += 1
@@ -38,6 +47,7 @@ f_title = Font(name=FONT, size=14, bold=True, color="1F3864")
 f_sub = Font(name=FONT, size=10, italic=True, color="595959")
 f_hdr = Font(name=FONT, size=10, bold=True, color="FFFFFF")
 f_link = Font(name=FONT, size=10, color="008000")
+f_grey = Font(name=FONT, size=10, italic=True, color="808080")
 fill_hdr = PatternFill("solid", fgColor="1F3864")
 fill_sec = PatternFill("solid", fgColor="D9E1F2")
 fill_in = PatternFill("solid", fgColor="FFF2CC")
@@ -109,6 +119,8 @@ keys = [l["key"] for l in lines]
 assert len(keys) == len(set(keys)), "duplicate keys in export"
 
 # ---------------------------------------------------------------- default drivers
+AID_KEYS = {"400193", "400194", "400195", "400196", "400199", "400201"}      # financial aid & discount lines (scenario group "Aid")
+GIVING_KEYS = {"400080", "400081", "400084", "400191", "400192"}             # giving lines (scenario group "Giving")
 MAN = {  # key -> manual FY28..FY31
     "400187": [380000, 360000, 360000, 360000],
     "400180": [0, 0, 0, 0],
@@ -149,12 +161,14 @@ PROFILES = ["Tuition Plan", "Even", "Jul Lump", "Custom A", "Custom B"]
 wb = openpyxl.Workbook()
 wsS = wb.active
 wsS.title = "Summary"
+wsD = wb.create_sheet("Dashboard", 0)
 wsI = wb.create_sheet("Inputs")
 wsE = wb.create_sheet("Enrollment")
 wsF = wb.create_sheet("Forecast Detail")
 wsT = wb.create_sheet("Trend")
 wsC = wb.create_sheet("Cash Flow")
 wsCS = wb.create_sheet("CF Summary")
+wsSc = wb.create_sheet("Scenarios")
 wsQ = wb.create_sheet("QB Import")
 wsA = wb.create_sheet("Actuals Import")
 wsM = wb.create_sheet("Actuals Map")
@@ -247,8 +261,61 @@ for c in YC:
     put(ws, f"{c}{R_DEBTMO}", f"=MAX(0,MIN(12,(YEAR($C${R_DEBTEND})-YEAR({c}{R_START}))*12+MONTH($C${R_DEBTEND})-MONTH({c}{R_START})+1))", fmt="0")
 put(ws, f"A{R_INTBASE}", "Interest-earning balance at prior year-end")
 
+# --- scenarios
+R_SC = 18
+SCEN = ["Base", "Downside", "Upside"]
+section(ws, R_SC, "Scenarios  (levers shift the base assumptions above and the enrollment roll-forward; pick the active one here)", 7)
+put(ws, f"A{R_SC+1}", "Active scenario", f_bold); inp(ws, f"C{R_SC+1}", ACTIVE_SCEN)
+put(ws, f"D{R_SC+1}", f"=MATCH(C{R_SC+1},C{R_SC+2}:E{R_SC+2},0)", f_grey, "0")
+put(ws, f"E{R_SC+1}", "<- scenario # (1 = Base)", f_grey)
+dvs = DataValidation(type="list", formula1='"Base,Downside,Upside"', allow_blank=False)
+ws.add_data_validation(dvs); dvs.add(f"C{R_SC+1}")
+for i, t in enumerate(["Lever", "Unit"] + SCEN + ["Active"]):
+    put(ws, f"{L(i+1)}{R_SC+2}", t)
+hdr_row(ws, R_SC + 2, 1, 6)
+levers = [("ret", "Retention adjustment (all grades, capped at 100%)", "pts", PCT, [0, -0.015, 0.01]),
+          ("new", "New-student adjustment", "%", PCT, [0, -0.20, 0.15]),
+          ("tui", "Tuition increase adjustment (each year)", "pts", PCT, [0, -0.005, 0.005]),
+          ("sal", "Salary increase adjustment (each year)", "pts", PCT, [0, 0.0025, 0]),
+          ("ben", "Benefits cost adjustment (each year)", "pts", PCT, [0, 0.015, 0]),
+          ("inf", "General inflation adjustment (each year)", "pts", PCT, [0, 0.005, -0.005]),
+          ("aid", "Financial aid & discounts (level change)", "%", PCT, [0, 0.10, -0.05]),
+          ("giv", "Giving & contributions (level change)", "%", PCT, [0, -0.10, 0.10]),
+          ("yld", "Interest yield adjustment", "pts", PCT, [0, -0.005, 0.005])]
+SL = {}
+for k, (code, lab, unit, fm, vals) in enumerate(levers):
+    r = R_SC + 3 + k
+    SL[code] = f"Inputs!$F${r}"
+    put(ws, f"A{r}", lab); put(ws, f"B{r}", unit, f_grey, al=Alignment(horizontal="center"))
+    for j, v in enumerate(vals):
+        inp(ws, f"{L(3+j)}{r}", v, fm)
+    put(ws, f"F{r}", f"=INDEX(C{r}:E{r},$D${R_SC+1})", f_bold, fm)
+R_DAYS = R_SC + 3 + len(levers)          # 30
+put(ws, f"A{R_DAYS}", "Board target: days cash on hand"); inp(ws, f"C{R_DAYS}", 90, "0")
+put(ws, f"H{R_DAYS}", "Used for the dashboard watch list (set by the board)", f_sub)
+R_EFF = R_DAYS + 1                         # 31 header
+put(ws, f"A{R_EFF}", "Effective growth assumptions (base + active scenario) - used by the model")
+for i, c in enumerate(YC):
+    put(ws, f"{c}{R_EFF}", f"={c}${R_LBL}")
+hdr_row(ws, R_EFF, 1, 7)
+eff = [("Tuition rate increase %", R_TUIT, "tui"), ("Salary increase %", R_SAL, "sal"), ("Benefits cost increase %", R_BEN, "ben"),
+       ("General inflation %", R_INFL, "inf"), ("Yield on interest-earning balances %", R_YLD, "yld")]
+EFFROW = {}
+for k, (lab, base_r, code) in enumerate(eff):
+    r = R_EFF + 1 + k
+    EFFROW[base_r] = r
+    put(ws, f"A{r}", lab)
+    for i, c in enumerate(YC):
+        if i == 0:
+            if base_r in (R_TUIT, R_SAL):
+                put(ws, f"{c}{r}", f"={c}{base_r}", f_grey, PCT)
+        else:
+            put(ws, f"{c}{r}", f"={c}{base_r}+{SL[code]}", fmt=PCT)
+# the rest of the model reads the effective rows
+R_TUIT, R_SAL, R_BEN, R_INFL, R_YLD = (EFFROW[x] for x in (R_TUIT, R_SAL, R_BEN, R_INFL, R_YLD))
+
 # --- strategic plan initiatives
-R_IT = 18
+R_IT = R_EFF + 7
 section(ws, R_IT, "Strategic plan initiatives  (Operating = flows through the P&L; Capital = cash only, no P&L)", 14)
 h = ["Initiative", "Type", "On? (Y/N)", "Spend month (0=even, 1=Jul)"] + \
     [f'="Cost "&{c}${R_LBL}' for c in YC] + [f'="Offset "&{c}${R_LBL}' for c in YC]
@@ -515,11 +582,11 @@ for gi, g in enumerate(grades):
     for i in range(1, 5):
         X, P = SC[i], SC[i - 1]
         if gi in (0, 1):
-            f = f"={X}{ar}"
+            f = f"=ROUND({X}{ar}*(1+{SL['new']}),0)"
         elif gi == 2:
-            f = f"=ROUND(({P}{E1}+{P}{E1+1})*$B{ar}+{X}{ar},0)"
+            f = f"=ROUND(({P}{E1}+{P}{E1+1})*MIN(1,$B{ar}+{SL['ret']})+{X}{ar}*(1+{SL['new']}),0)"
         else:
-            f = f"=ROUND({P}{r-1}*$B{ar}+{X}{ar},0)"
+            f = f"=ROUND({P}{r-1}*MIN(1,$B{ar}+{SL['ret']})+{X}{ar}*(1+{SL['new']}),0)"
         put(ws, f"{X}{r}", f, fmt="#,##0")
 put(ws, f"A{E_TOT}", "Total enrollment", f_bold)
 put(ws, f"A{E_TOT+1}", "  Change vs prior year")
@@ -653,10 +720,10 @@ put(ws, "A1", "FORECAST DETAIL - by QuickBooks account", f_title)
 put(ws, "A2", "FY27 = QuickBooks budget (column Q) unless you type an override in column P. FY28+ use the method in column E ('Manual' uses columns L:O; 'Trend' uses the Trend tab).", f_sub)
 put(ws, "A3", "To add an account, type its key (account number or label exactly as on the import) in the first blank row at the bottom and fill columns A:F. Orange FY27 cells have an override.", f_sub)
 hd = ["Type", "Major Category", "Key", "Description", "Method", "Cash Timing"] + [f"=Inputs!{c}${R_LBL}" for c in YC] + \
-     [f'="Manual "&Inputs!{c}${R_LBL}' for c in YC[1:]] + [f'=Inputs!{YC[0]}${R_LBL}&" override"', f'=Inputs!{YC[0]}${R_LBL}&" per QuickBooks"']
+     [f'="Manual "&Inputs!{c}${R_LBL}' for c in YC[1:]] + [f'=Inputs!{YC[0]}${R_LBL}&" override"', f'=Inputs!{YC[0]}${R_LBL}&" per QuickBooks"', "Scenario group"]
 for i, t in enumerate(hd):
     put(ws, f"{L(i+1)}7", t)
-hdr_row(ws, 7, 1, 17)
+hdr_row(ws, 7, 1, 18)
 ws.row_dimensions[7].height = 30
 put(ws, "F3", "Forecast year #", Font(name=FONT, size=8, color="808080"))
 for _i, _c in enumerate(FY):
@@ -689,8 +756,9 @@ for n in range(len(lines) + SPARE):
         put(ws, f"C{r}", l["key"], al=Alignment(horizontal="left"))
         put(ws, f"D{r}", l["desc"])
         inp(ws, f"E{r}", l["method"]); inp(ws, f"F{r}", l["profile"])
+        inp(ws, f"R{r}", "Aid" if l["key"] in AID_KEYS else ("Giving" if l["key"] in GIVING_KEYS else None))
     else:
-        for col in "ABCDEF":
+        for col in "ABCDEFR":
             inp(ws, f"{col}{r}")
     ws[f"C{r}"].number_format = "@"
     put(ws, f"Q{r}", f"=IF($C{r}=\"\",0,SUMIFS('QB Import'!$B$1:$B${QN},'QB Import'!$H$1:$H${QN},$C{r},'QB Import'!$G$1:$G${QN},1))", f_link, NUM)
@@ -698,12 +766,16 @@ for n in range(len(lines) + SPARE):
     put(ws, f"G{r}", f'=IF($C{r}="",0,IF(ISNUMBER($P{r}),$P{r},$Q{r}))', fmt=NUM)
     for i in range(1, 5):
         X, P, IC, M = FY[i], FY[i - 1], YC[i], L(11 + i)
-        f = (f'=IF($C{r}="",0,IF($E{r}="Manual",{M}{r},IF($E{r}="Flat",{P}{r},IF($E{r}="Inflation",{P}{r}*(1+Inputs!{IC}${R_INFL}),'
+        core = (f'IF($E{r}="Manual",{M}{r},IF($E{r}="Flat",{P}{r},IF($E{r}="Inflation",{P}{r}*(1+Inputs!{IC}${R_INFL}),'
              f'IF($E{r}="Salary",{P}{r}*(1+Inputs!{IC}${R_SAL}),IF($E{r}="Benefits",{P}{r}*(1+Inputs!{IC}${R_BEN}),'
              f'IF($E{r}="Per Student",{P}{r}*{X}$4/{P}$4*(1+Inputs!{IC}${R_INFL}),IF($E{r}="Enrollment",{P}{r}*{X}$4/{P}$4,'
              f'IF($E{r}="Tuition Index",{P}{r}*{X}$5/{P}$5,IF($E{r}="% of Salaries",IF($G$6=0,0,$G{r}/$G$6*{X}$6),'
              f'IF($E{r}="Debt",$G{r}*Inputs!{IC}${R_DEBTMO}/12,IF($E{r}="Reserve Yield",Inputs!{IC}${R_YLD}*Inputs!{IC}${R_INTBASE},'
-             + trend_expr(r, i, P, IC) + '))))))))))))')
+             + trend_expr(r, i, P, IC) + ')))))))))))')
+        # scenario level change for giving / financial-aid lines: once in forecast year 1 for formula lines (it then carries forward); every year for Manual lines (typed amounts do not compound); never for Trend lines
+        lev = f'IF($R{r}="Giving",{SL["giv"]},{SL["aid"]})'
+        fac = (f'IF(OR($R{r}="",$E{r}="Trend"),1,IF($E{r}="Manual",1+{lev},IF({X}$3=1,1+{lev},1)))')
+        f = f'=IF($C{r}="",0,({core})*{fac})'
         put(ws, f"{X}{r}", f, fmt=NUM)
         mv = l["manual"][i - 1] if (l and l["manual"]) else None
         inp(ws, f"{M}{r}", mv, NUM)
@@ -712,15 +784,17 @@ dvm = DataValidation(type="list", formula1='"' + ",".join(METHODS) + '"', allow_
 dvp = DataValidation(type="list", formula1='"' + ",".join(PROFILES) + '"', allow_blank=True)
 dvt = DataValidation(type="list", formula1='"Revenue,Expense"', allow_blank=True)
 ws.add_data_validation(dvm); ws.add_data_validation(dvp); ws.add_data_validation(dvt)
+dvg = DataValidation(type="list", formula1='"Giving,Aid"', allow_blank=True)
+ws.add_data_validation(dvg); dvg.add(f"R{D1}:R{DN}")
 dvm.add(f"E{D1}:E{DN}"); dvp.add(f"F{D1}:F{DN}"); dvt.add(f"A{D1}:A{DN}")
 ws.conditional_formatting.add(f"G{D1}:G{DN}", FormulaRule(formula=[f"ISNUMBER($P{D1})"], fill=PatternFill("solid", bgColor="FCE4D6")))
-widths = dict(A=9, B=30, C=13, D=44, E=15, F=13, P=14, Q=14)
+widths = dict(A=9, B=30, C=13, D=44, E=15, F=13, P=14, Q=14, R=14)
 for k, v in widths.items():
     ws.column_dimensions[k].width = v
 for c in "GHIJKLMNO":
     ws.column_dimensions[c].width = 13
 ws.freeze_panes = "E8"
-ws.auto_filter.ref = f"A7:Q{DN}"
+ws.auto_filter.ref = f"A7:R{DN}"
 
 # ================================================================= CASH FLOW
 ws = wsC
@@ -889,7 +963,7 @@ for c in "BCDEF":
     ws.column_dimensions[c].width = 14
 ws.column_dimensions["G"].width = 11
 put(ws, "A1", "=UPPER(Inputs!$C$3)", f_title)
-put(ws, "A2", "Five-Year Financial Forecast - Summary by Major Category", Font(name=FONT, size=11, bold=True))
+put(ws, "A2", '="Five-Year Financial Forecast - "&Inputs!$C$19&" scenario - Summary by Major Category"', Font(name=FONT, size=11, bold=True))
 put(ws, "A3", '="Model check: "&B46', f_sub)
 put(ws, "A5", "")
 for i, c in enumerate(SC):
@@ -989,6 +1063,18 @@ chk = [(44, "Revenue: QuickBooks import vs Summary FY27 (excl. overrides)", f'={
        (57, "  FY27 override impact: other expense", f'=SUMPRODUCT(({FDr("B")}="Other Expense")*({FDr("G")}-{FDr("Q")}))')]
 for rr, lab, f in chk:
     put(ws, f"A{rr}", lab); put(ws, f"B{rr}", f, fmt=NUM)
+# ---- one-line sensitivity on the first forecast year (approximate, first-order)
+put(wsI, "A17", "Sensitivity: fully loaded cost of +1 FTE (salary + taxes + benefits)"); inp(wsI, "C17", 85000, NUM)
+put(wsI, "H17", "Assumption - confirm. Used by the sensitivity line on the Summary", f_sub)
+_m = lambda meth, typ: f'SUMIFS({FDr(FY[1])},{FDr("E")},"{meth}",{FDr("A")},"{typ}")'
+put(ws, "A58", "Sensitivity: +1% tuition (net revenue, first forecast year)")
+put(ws, "B58", f'=0.01*({_m("Tuition Index","Revenue")}-{_m("Tuition Index","Expense")})', fmt=NUM)
+put(ws, "A59", "Sensitivity: net revenue per additional student (first forecast year)")
+put(ws, "B59", "=(" + "+".join(_m(x, "Revenue") for x in ("Tuition Index", "Enrollment", "Per Student")) + "-(" + "+".join(_m(x, "Expense") for x in ("Tuition Index", "Enrollment", "Per Student")) + "))/C6", fmt=NUM)
+put(ws, "A60", "Sensitivity: +1 FTE (net revenue, first forecast year)"); put(ws, "B60", "=-Inputs!$C$17", fmt=NUM)
+_k = lambda c: f'TEXT({c}/1000,"+$#,##0;-$#,##0")&"k"'
+put(ws, "A40", '="Sensitivity of "&C5&" net revenue (approx.):  +1% tuition "&' + _k("B58") + '&"   |   +10 students "&' + _k("B59*10") + '&"   |   -10 students "&' + _k("-B59*10") + '&"   |   +1 FTE "&' + _k("B60"),
+    Font(name=FONT, size=9, bold=True, color="1F3864"))
 put(ws, "A46", "Overall status", f_bold)
 put(ws, "B46", '=IF(AND(ABS(B44)<1,ABS(B45)<1,ABS(B47)<1,ABS(B48)<1,B49=0,B50=0,B52=0,B53=0),"OK - ties to QuickBooks"&IF(B51>0," ("&B51&" FY27 override(s) in use)",""),"CHECK - see rows 44-53 on this tab")', f_bold)
 ws.conditional_formatting.add("B46", FormulaRule(formula=['LEFT(B46,2)="OK"'], font=Font(name=FONT, bold=True, color="00803C")))
@@ -1280,12 +1366,77 @@ for w, ori in ((wsCS, "landscape"), (wsC, "landscape"), (wsF, "landscape"), (wsT
 wsC.print_title_cols = "A:A"
 wsC.page_setup.fitToWidth = 0
 
+# ================================================================= SCENARIOS (live results + saved snapshots)
+ws = wsSc
+ws.sheet_view.showGridLines = False
+put(ws, "A1", "SCENARIOS - live results and saved snapshots", f_title)
+put(ws, "A2", "The model calculates one scenario at a time (Inputs: Active scenario). To compare all three on the Dashboard, save a snapshot of each:", f_sub)
+put(ws, "A3", "select a scenario on Inputs, copy the LIVE block below (B6:F13), then Paste Special > Values into that scenario's SAVED block. Repeat for the other two.", f_sub)
+ws.column_dimensions["A"].width = 40
+for c in "BCDEF":
+    ws.column_dimensions[c].width = 15
+ws.column_dimensions["G"].width = 28
+SMET = [("Enrollment (students)", "Summary!{c}6", "#,##0"), ("Total revenue", "Summary!{c}15", NUM), ("Total expenses", "Summary!{c}24", NUM),
+        ("Net revenue", "Summary!{c}30", NUM), ("Ending cash & reserves", f"'CF Summary'!{{c}}{S_TOT}", NUM),
+        ("Lowest month-end operating cash", f"'CF Summary'!{{c}}{S_LOW}", NUM), ("Days cash on hand", f"'CF Summary'!{{c}}{S_DAYS}", "0"),
+        ("Salaries & benefits % of revenue", "Summary!{c}33", PCT)]
+def sc_header(row, text):
+    put(ws, f"A{row}", text)
+    for i, c in enumerate(SC):
+        put(ws, f"{c}{row}", f"=Inputs!{YC[i]}${R_LBL}")
+    hdr_row(ws, row, 1, 6)
+sc_header(5, '="LIVE RESULTS - active scenario: "&Inputs!$C$19')
+for m, (lab, ref, fm) in enumerate(SMET):
+    put(ws, f"A{6+m}", lab, f_bold if lab == "Net revenue" else f_norm)
+    for i, c in enumerate(SC):
+        put(ws, f"{c}{6+m}", "=" + ref.format(c=SC[i]), f_link, fm)
+SNAP_ROWS = [17, 27, 37]
+snaps = json.load(open(SNAP_PATH)) if SNAP_PATH else {}
+import datetime as _dt
+for j, nm in enumerate(SCEN):
+    b = SNAP_ROWS[j]
+    sc_header(b, f"SAVED - {nm} scenario")
+    put(ws, f"G{b}", f"Saved {_dt.date.today():%b %d, %Y}" if nm in snaps else "not saved yet", f_grey)
+    for m, (lab, ref, fm) in enumerate(SMET):
+        put(ws, f"A{b+1+m}", lab)
+        for i, c in enumerate(SC):
+            v = snaps.get(nm, {}).get(str(m), [None] * 5)[i]
+            inp(ws, f"{c}{b+1+m}", v, fm)
+put(ws, "A15", f'=IF(COUNT(B18:F25,B28:F35,B38:F45)=0,"No snapshots saved yet - see the instructions above",IF(SUMPRODUCT(ABS(B6:F13-CHOOSE(Inputs!$D$19,B18:F25,B28:F35,B38:F45)))<5,"OK: the saved snapshot of the active scenario matches the live model","REFRESH: the saved snapshot of the active scenario differs from the live model"))', f_bold)
+ws.conditional_formatting.add("A15", FormulaRule(formula=['LEFT(A15,2)="OK"'], font=Font(name=FONT, bold=True, color="00803C")))
+ws.conditional_formatting.add("A15", FormulaRule(formula=['LEFT(A15,7)="REFRESH"'], font=Font(name=FONT, bold=True, color="C00000")))
+ws.freeze_panes = "B6"
+
+# ================================================================= DASHBOARD
+def srow(j, m, c):       # saved-snapshot cell: scenario j, metric m, year column c
+    return f"Scenarios!{c}{SNAP_ROWS[j] + 1 + m}"
+aid_expr = lambda i: (f"-SUMIFS('Forecast Detail'!{FY[i]}${D1}:{FY[i]}${DL},'Forecast Detail'!$R${D1}:$R${DL},\"Aid\")"
+                      f"/SUMIFS('Forecast Detail'!{FY[i]}${D1}:{FY[i]}${DL},'Forecast Detail'!$C${D1}:$C${DL},\"400186\")")
+dsrc = dict(
+    school="Inputs!$C$3", scenario="Inputs!$C$19", days_target=f"Inputs!$C${R_DAYS}",
+    labels=[f"Inputs!{c}${R_LBL}" for c in YC], years=[f"YEAR(Inputs!{c}${R_END})" for c in YC],
+    hist_x=[f"Enrollment!{c}{CH0+1}" for c in HC], hist_y=[f"Enrollment!{c}{HR_TOT}" for c in HC],
+    enroll=[f"Summary!{c}6" for c in SC], rev=[f"Summary!{c}15" for c in SC], exp=[f"Summary!{c}24" for c in SC], net=[f"Summary!{c}30" for c in SC],
+    cash=[f"'CF Summary'!{c}{S_TOT}" for c in SC], low=[f"'CF Summary'!{c}{S_LOW}" for c in SC], days=[f"'CF Summary'!{c}{S_DAYS}" for c in SC],
+    salpct=[f"Summary!{c}33" for c in SC], nettuit=[f"Summary!{c}34" for c in SC],
+    cost=[f"Summary!{c}24/Summary!{c}6" for c in SC], aid=[aid_expr(i) for i in range(5)],
+    low_month=[f"'CF Summary'!{c}{S_LOWM}" for c in SC],
+    scen={nm: dict(net=[srow(j, 3, c) for c in SC], cash=[srow(j, 4, c) for c in SC], enroll=[srow(j, 0, c) for c in SC],
+                   low=[srow(j, 5, c) for c in SC]) for j, nm in enumerate(SCEN)},
+    sens="Summary!A40",
+    foot="Selected scenario: live model. Scenario comparison: saved snapshots (Scenarios tab). Net revenue includes any strategic plan initiatives.")
+make_dashboard(wsD, dsrc)
+wb.active = 0
+
 # ================================================================= READ ME
 ws = wsR
 ws.column_dimensions["A"].width = 150
 slot_txt = ", ".join(c + "1" for c in SLOT_L)
 txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "TABS",
+       "  Dashboard        One-page board summary: watch list, key metrics, four charts, five-year outlook and scenario comparison (prints on one portrait page).",
+       "  Scenarios        Live results for the active scenario plus saved snapshots of Base / Downside / Upside that feed the Dashboard comparison.",
+       "  Summary row 40   One-line sensitivity of first-forecast-year net revenue: +1% tuition, +/-10 students, +1 FTE (first-order estimates; the FTE cost is an Inputs assumption - confirm it).",
        "  Summary          One-page print view by QuickBooks Major Category, key metrics, and the model checks (rows 43-57, not printed).",
        "  Inputs           All assumptions: school name, growth %, strategic plan initiatives, capital projects, reserve funding, opening cash, payment plans, cash timing, actuals years.",
        "  Enrollment       FY27 enrollment comes from the latest history column; later years roll forward by grade. Includes enrollment history, net progression and suggestions.",
@@ -1296,6 +1447,9 @@ txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "  QB Import        Paste the QuickBooks budget export here (A1). Helper formulas in D:I map every account to its Major Category.",
        "  Actuals Import   Five paste slots (" + slot_txt + ") for prior-year QuickBooks exports; the fiscal year of each slot is set on Inputs.",
        "  Actuals Map      Rules that roll detailed actual accounts into the budget's lines (also sign flips and EXCLUDE).", "",
+       "SCENARIOS",
+       "  Inputs > Scenarios holds nine levers (retention, new students, tuition increase, salary, benefits, inflation, financial aid, giving, interest yield) for Base / Downside / Upside.",
+       "  Pick the active scenario on Inputs; the whole model recalculates. The lever table is yours to change. To refresh the Dashboard comparison, save a snapshot of each scenario (see the Scenarios tab).", "",
        "COLOUR CODE",
        "  Blue text on yellow = input.  Black = formula.  Green = link or import.  Grey italic = reference only.  Orange FY27 cell on Forecast Detail = override in use.", "",
        "FY27 VERSUS FY28-FY31",
@@ -1337,7 +1491,7 @@ txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "  - The cash flow starts in the first month of FY27 from the opening balances on Inputs; May/June collections for FY27 tuition are assumed to be in those balances.",
        "  - Scholarship programs (S4K, Choose Act, AOSF) are driven by the method chosen on their own lines, not by student counts.",
        "  - Strategic Plan Initiatives are incremental to the QuickBooks account '500265 Strategic Plan Expenses'."]
-heads = ("TABS", "COLOUR", "FY27", "HOW", "UPDATING", "USING", "ROLLING", "FORECAST", "DEFAULTS", "SIMPLIF")
+heads = ("TABS", "SCENARIOS", "COLOUR", "FY27", "HOW", "UPDATING", "USING", "ROLLING", "FORECAST", "DEFAULTS", "SIMPLIF")
 for i, t in enumerate(txt, start=1):
     put(ws, f"A{i}", t, f_title if i == 1 else (f_bold if t.startswith(heads) else f_norm))
 

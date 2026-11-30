@@ -1,14 +1,25 @@
-# Multi-year school forecast model
+# Multi-year school forecast models
 
-`Multi-Year_Forecast_Model.xlsx` is the finished workbook (five-year forecast, monthly cash flow, prior-year
-trends and budget recommendations, driven by QuickBooks exports). Open it in Excel; see its **Read Me** tab.
+Two workbooks, same school data, both with Base / Downside / Upside scenarios and a one-page board dashboard.
 
-`build_model.py` regenerates the workbook from the exports:
+| File | Use it for |
+|---|---|
+| `Multi-Year_Forecast_Model.xlsx` | The detailed model: every QuickBooks account, line-by-line budgeting, monthly cash flow, prior-year trends and recommended budgets. One scenario is active at a time; saved snapshots feed the dashboard comparison (Scenarios tab). |
+| `Trinity_15-Driver_Forecast_Model.xlsx` | The simplified model: 15 drivers explain nearly all of the budget; all three scenarios calculate side by side. For planning, board discussion and what-if work. |
+
+Open either in Excel and read its **Read Me** tab. The Summary (detailed) and Dashboard (both) show a one-line sensitivity: +1% tuition, +/-10 students, +1 FTE.
+
+## Regenerating the workbooks
 
 ```
-python3 build_model.py <budget_export.xlsx> <output.xlsx> \
-    [--actuals 2024=<soa_fy24.xlsx> 2025=<soa_fy25.xlsx> 2026=<soa_fy26.xlsx>] \
-    [--enrollment <enrollment_history.xlsx>]
+# detailed model, with fresh Base/Downside/Upside snapshots (needs LibreOffice for the recalculation)
+python3 refresh_scenarios.py <output.xlsx> <budget_export.xlsx> \
+    [--actuals 2024=<soa_fy24.xlsx> 2025=<soa_fy25.xlsx> 2026=<soa_fy26.xlsx>] [--enrollment <enrollment_history.xlsx>]
+
+# simplified model
+python3 build_simple.py <budget_export.xlsx> <output.xlsx> [--actuals ...] [--enrollment ...] [--scenario Base|Downside|Upside]
 ```
 
-Requires Python 3 with `openpyxl`. The generated file has formulas only; open it in Excel (or LibreOffice) to calculate.
+`build_model.py` builds one scenario of the detailed model (`--scenario`, `--snapshots` optional). `driver_rules.py` holds the
+rules that assign QuickBooks accounts to the 15 drivers; `dashboard.py` and `xl_common.py` are shared by both builders.
+Requires Python 3 with `openpyxl`. Generated files contain formulas only until opened in Excel or LibreOffice.
