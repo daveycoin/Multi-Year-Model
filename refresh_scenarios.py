@@ -27,7 +27,7 @@ for sc in ("Base", "Downside", "Upside"):
     raw = os.path.join(work, sc + ".xlsx")
     build(raw, sc)
     ws = openpyxl.load_workbook(recalc(raw), data_only=True)["Scenarios"]
-    snaps[sc] = {str(m): [ws.cell(6 + m, 2 + i).value for i in range(5)] for m in range(8)}
+    snaps[sc] = {str(m): [ws.cell(6 + m, 2 + i).value for i in range(6)] for m in range(8)}
 sp = os.path.join(work, "snapshots.json")
 json.dump(snaps, open(sp, "w"))
 final = os.path.join(work, "final.xlsx")

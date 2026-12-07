@@ -24,8 +24,10 @@ def make_dashboard(ws, src):
     ws.column_dimensions["N"].width = 34
     for c in range(15, 25):
         ws.column_dimensions[L(c)].width = 12
-    hc = lambda row, i: f"{L(15 + i)}{row}"                  # helper cell: row, year index 0..9
-    hr = lambda row, n=5: f"$O${row}:${L(14 + n)}${row}"       # helper row range
+    n = len(src["labels"])                                    # year columns: approved budget year + forecast years
+    LAST = L(14 + n)                                          # helper column of the last year
+    hc = lambda row, i: f"{L(15 + i)}{row}"                  # helper cell: row, year index
+    hr = lambda row: f"$O${row}:${LAST}${row}"                # helper row range over all years
 
     # ------------------------------------------------------------ helper data block (not printed)
     put(ws, "N1", "Dashboard data (links to the model - not printed)", f_bold)
@@ -54,7 +56,7 @@ def make_dashboard(ws, src):
 
     # ------------------------------------------------------------ title + alerts
     put(ws, "A1", f'=UPPER({src["school"]})&" - FINANCIAL DASHBOARD"', Font(name=FONT, size=16, bold=True, color=NAVY))
-    put(ws, "A2", f'="Scenario: "&{src["scenario"]}&"   |   "&O3&" budget, "&P3&"-"&S3&" forecast   |   Prepared "&TEXT(TODAY(),"mmm d, yyyy")',
+    put(ws, "A2", f'="Scenario: "&{src["scenario"]}&"   |   "&O3&" budget, "&P3&"-"&{LAST}3&" forecast   |   Prepared "&TEXT(TODAY(),"mmm d, yyyy")',
         Font(name=FONT, size=10, italic=True, color="595959"))
     for c in range(1, 13):
         ws.cell(row=2, column=c).border = Border(bottom=Side(style="medium", color=NAVY))
@@ -62,10 +64,10 @@ def make_dashboard(ws, src):
     tgt = src["days_target"]
     net, low, days, enr, lab, lowm = hr(8), hr(10), hr(11), hr(5), hr(3), hr(16)
     alerts = [
-        f'=IF(COUNTIF({net},"<0")=0,"","Net deficit in "&INDEX({lab},MATCH(TRUE,INDEX({net}<0,0),0))&" ("&TEXT(INDEX({net},MATCH(TRUE,INDEX({net}<0,0),0)),"$#,##0")&"); "&COUNTIF({net},"<0")&" of 5 years show a deficit")',
+        f'=IF(COUNTIF({net},"<0")=0,"","Net deficit in "&INDEX({lab},MATCH(TRUE,INDEX({net}<0,0),0))&" ("&TEXT(INDEX({net},MATCH(TRUE,INDEX({net}<0,0),0)),"$#,##0")&"); "&COUNTIF({net},"<0")&" of {n} years show a deficit")',
         f'=IF(MIN({low})>=0,"","Operating cash goes negative: low of "&TEXT(MIN({low}),"$#,##0")&" in "&TEXT(INDEX({lowm},MATCH(MIN({low}),{low},0)),"mmm yyyy"))',
         f'=IF(MIN({days})>={tgt},"","Days cash on hand falls below the "&{tgt}&"-day target: low of "&TEXT(MIN({days}),"0")&" days in "&INDEX({lab},MATCH(MIN({days}),{days},0)))',
-        f'=IF($S$5>=$O$5,"","Enrollment declines from "&TEXT($O$5,"#,##0")&" to "&TEXT($S$5,"#,##0")&" ("&TEXT($S$5/$O$5-1,"0.0%")&") by "&$S$3)']
+        f'=IF(${LAST}$5>=$O$5,"","Enrollment declines from "&TEXT($O$5,"#,##0")&" to "&TEXT(${LAST}$5,"#,##0")&" ("&TEXT(${LAST}$5/$O$5-1,"0.0%")&") by "&${LAST}$3)']
     for i, f in enumerate(alerts):
         put(ws, f"A{5+i}", f, Font(name=FONT, size=9, color=RED))
         ws.row_dimensions[5 + i].height = 13
@@ -86,11 +88,11 @@ def make_dashboard(ws, src):
         ws.row_dimensions[r0 + 1].height = 26
         for rr in range(r0, r0 + 3):
             ws.merge_cells(start_row=rr, start_column=c0, end_row=rr, end_column=c0 + 2)
-    cum = "SUM($P$8:$S$8)"
-    tile(1, 11, '="Enrollment "&$S$3', "=$S$5", "#,##0", '=$O$3&": "&TEXT($O$5,"#,##0")&" ("&TEXT($S$5/$O$5-1,"+0.0%;-0.0%")&")"')
+    cum = f"SUM($P$8:${LAST}$8)"
+    tile(1, 11, f'="Enrollment "&${LAST}$3', f"=${LAST}$5", "#,##0", f'=$O$3&": "&TEXT($O$5,"#,##0")&" ("&TEXT(${LAST}$5/$O$5-1,"+0.0%;-0.0%")&")"')
     tile(4, 11, '="Net revenue "&$P$3', "=$P$8", MONEY, '=$O$3&" budget: "&TEXT($O$8,"$#,##0;($#,##0)")')
-    tile(7, 11, '="Cumulative net revenue "&$P$3&"-"&$S$3', f"={cum}", MONEY, f'="Avg per year: "&TEXT({cum}/4,"$#,##0;($#,##0)")')
-    tile(10, 11, '="Days cash on hand "&$P$3', "=$P$11", "0", f'="Target "&{tgt}&" | 5-yr low "&TEXT(MIN({days}),"0")')
+    tile(7, 11, f'="Cumulative net revenue "&$P$3&"-"&${LAST}$3', f"={cum}", MONEY, f'="Avg per year: "&TEXT({cum}/{n-1},"$#,##0;($#,##0)")')
+    tile(10, 11, '="Days cash on hand "&$P$3', "=$P$11", "0", f'="Target "&{tgt}&" | forecast low "&TEXT(MIN({days}),"0")')
     tile(1, 15, "Lowest month-end operating cash", f"=MIN({low})", MONEY, f'="In "&TEXT(INDEX({lowm},MATCH(MIN({low}),{low},0)),"mmm yyyy")')
     tile(4, 15, '="Salaries & benefits % revenue "&$P$3', "=$P$12", PCT, '=$O$3&": "&TEXT($O$12,"0.0%")')
     tile(7, 15, '="Cost per student "&$P$3', "=$P$14", MONEY, '="Net tuition per student: "&TEXT($P$13,"$#,##0")&" (gap "&TEXT($P$14-$P$13,"$#,##0;($#,##0)")&")"')
@@ -112,29 +114,29 @@ def make_dashboard(ws, src):
     # 1 enrollment history + forecast (scatter)
     c1 = ScatterChart(); c1.title = "Enrollment"; c1.style = 2; c1.scatterStyle = "lineMarker"
     hs = Series(Reference(ws, min_col=15, max_col=24, min_row=19), Reference(ws, min_col=15, max_col=24, min_row=18), title="Actual")
-    fs = Series(Reference(ws, min_col=15, max_col=19, min_row=5), Reference(ws, min_col=15, max_col=19, min_row=4), title="Forecast")
+    fs = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=5), Reference(ws, min_col=15, max_col=14 + n, min_row=4), title="Forecast")
     style_series(hs, NAVY); style_series(fs, RED, "dash")
     c1.series.append(hs); c1.series.append(fs)
     c1.x_axis.number_format = "0"; c1.x_axis.majorUnit = 2; c1.y_axis.number_format = "#,##0"
     # 2 revenue vs expenses
     c2 = BarChart(); c2.type = "col"; c2.grouping = "clustered"; c2.title = "Revenue vs expenses"
     for r, nm, col in ((6, "Revenue", NAVY), (7, "Expenses", RED)):
-        s = Series(Reference(ws, min_col=15, max_col=19, min_row=r), title=nm)
+        s = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=r), title=nm)
         s.graphicalProperties.solidFill = col
         c2.series.append(s)
-    c2.set_categories(Reference(ws, min_col=15, max_col=19, min_row=3))
+    c2.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3))
     c2.y_axis.number_format = '$#,##0,"K"'; c2.gapWidth = 60
     # 3 cash
     c3 = LineChart(); c3.title = "Cash position"
     for r, nm, col, dash in ((9, "Ending cash & reserves", NAVY, None), (10, "Lowest month-end operating cash", RED, "dash")):
-        s = Series(Reference(ws, min_col=15, max_col=19, min_row=r), title=nm); style_series(s, col, dash); c3.series.append(s)
-    c3.set_categories(Reference(ws, min_col=15, max_col=19, min_row=3)); c3.y_axis.number_format = '$#,##0,"K"'
+        s = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=r), title=nm); style_series(s, col, dash); c3.series.append(s)
+    c3.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3)); c3.y_axis.number_format = '$#,##0,"K"'
     # 4 scenario comparison of net revenue
     c4 = LineChart(); c4.title = "Net revenue by scenario"
     cols = {"Base": NAVY, "Downside": RED, "Upside": GREEN}
     for j, nm in enumerate(names):
-        s = Series(Reference(ws, min_col=15, max_col=19, min_row=21 + j), title=nm); style_series(s, cols.get(nm, GREY)); c4.series.append(s)
-    c4.set_categories(Reference(ws, min_col=15, max_col=19, min_row=3)); c4.y_axis.number_format = '$#,##0,"K"'
+        s = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=21 + j), title=nm); style_series(s, cols.get(nm, GREY)); c4.series.append(s)
+    c4.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3)); c4.y_axis.number_format = '$#,##0,"K"'
     for ch, anchor in ((c1, "A19"), (c2, "G19"), (c3, "A35"), (c4, "G35")):
         ch.width, ch.height = W, H
         ch.legend.position = "b"
@@ -143,23 +145,23 @@ def make_dashboard(ws, src):
 
     # ------------------------------------------------------------ tables
     r0 = 51
-    put(ws, f"A{r0}", "FIVE-YEAR OUTLOOK (selected scenario)", Font(name=FONT, size=9, bold=True, color=NAVY))
+    put(ws, f"A{r0}", "OUTLOOK: APPROVED BUDGET AND FIVE FORECAST YEARS (selected scenario)", Font(name=FONT, size=9, bold=True, color=NAVY))
     put(ws, f"A{r0+1}", "")
-    for i in range(5):
+    for i in range(n):
         put(ws, f"{L(4+i)}{r0+1}", f"={hc(3, i)}")
-    hdr_row(ws, r0 + 1, 1, 8)
+    hdr_row(ws, r0 + 1, 1, 3 + n)
     lines = [("Enrollment (students)", 5, "#,##0"), ("Total revenue", 6, NUM), ("Total expenses", 7, NUM), ("Net revenue", 8, NUM),
              ("Ending cash & reserves", 9, NUM), ("Days cash on hand", 11, "0")]
     for k, (lab, hrow, fm) in enumerate(lines):
         rr = r0 + 2 + k
         bold = lab == "Net revenue"
         put(ws, f"A{rr}", lab, f_bold if bold else f_norm)
-        for i in range(5):
+        for i in range(n):
             put(ws, f"{L(4+i)}{rr}", f"={hc(hrow, i)}", f_bold if bold else f_norm, fm, fill_tot if bold else None, border=top if bold else None)
-    ws.conditional_formatting.add(f"D{r0+5}:H{r0+5}", FormulaRule(formula=[f"D{r0+5}<0"], font=Font(name=FONT, bold=True, color=RED)))
+    ws.conditional_formatting.add(f"D{r0+5}:{L(3+n)}{r0+5}", FormulaRule(formula=[f"D{r0+5}<0"], font=Font(name=FONT, bold=True, color=RED)))
     r1 = r0 + 9
     put(ws, f"A{r1}", "SCENARIO COMPARISON", Font(name=FONT, size=9, bold=True, color=NAVY))
-    heads = ["Scenario", None, None, '=$P$3&" net"', '=$S$3&" net"', "Cumulative net", '=$S$3&" cash"', "Lowest op. cash", '=$S$3&" enrollment"']
+    heads = ["Scenario", None, None, '=$P$3&" net"', f'=${LAST}$3&" net"', "Cumulative net", f'=${LAST}$3&" cash"', "Lowest op. cash", f'=${LAST}$3&" enrollment"']
     for i, h in enumerate(heads):
         if h is not None:
             put(ws, f"{L(1+i)}{r1+1}", h)
@@ -168,10 +170,10 @@ def make_dashboard(ws, src):
     for j, nm in enumerate(names):
         rr = r1 + 2 + j
         put(ws, f"A{rr}", nm, f_bold)
-        put(ws, f"D{rr}", f"={hc(21+j, 1)}", fmt=NUM); put(ws, f"E{rr}", f"={hc(21+j, 4)}", fmt=NUM)
-        put(ws, f"F{rr}", f"=SUM({hc(21+j,1)}:{hc(21+j,4)})", fmt=NUM)
-        put(ws, f"G{rr}", f"={hc(25+j, 4)}", fmt=NUM); put(ws, f"H{rr}", f"=MIN({hc(33+j,0)}:{hc(33+j,4)})", fmt=NUM)
-        put(ws, f"I{rr}", f"={hc(29+j, 4)}", fmt="#,##0")
+        put(ws, f"D{rr}", f"={hc(21+j, 1)}", fmt=NUM); put(ws, f"E{rr}", f"={hc(21+j, n-1)}", fmt=NUM)
+        put(ws, f"F{rr}", f"=SUM({hc(21+j,1)}:{hc(21+j,n-1)})", fmt=NUM)
+        put(ws, f"G{rr}", f"={hc(25+j, n-1)}", fmt=NUM); put(ws, f"H{rr}", f"=MIN({hc(33+j,0)}:{hc(33+j,n-1)})", fmt=NUM)
+        put(ws, f"I{rr}", f"={hc(29+j, n-1)}", fmt="#,##0")
     ws.conditional_formatting.add(f"D{r1+2}:H{r1+1+len(names)}", FormulaRule(formula=[f"D{r1+2}<0"], font=Font(name=FONT, color=RED)))
     if src.get("sens"):
         put(ws, f"A{r1+2+len(names)}", "=" + src["sens"], Font(name=FONT, size=8, bold=True, color=NAVY))

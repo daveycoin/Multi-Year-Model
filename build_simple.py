@@ -4,7 +4,7 @@ usage: python3 build_simple.py <budget_export.xlsx> <output.xlsx>
            [--actuals 2024=<file> 2025=<file> 2026=<file>] [--enrollment <history.xlsx>] [--scenario Base|Downside|Upside]
 
 QuickBooks exports are pasted on 'QB Data'; 'Account Map' assigns every account to one of the drivers;
-'Drivers' shows each driver's history and FY27 budget; 'Base' / 'Downside' / 'Upside' forecast five years and 60 months of cash.
+'Drivers' shows each driver's history and FY27 budget; 'Multi-Year View' lays actuals, budget and forecast side by side; 'Base' / 'Downside' / 'Upside' forecast FY28-FY32 and 72 months of cash.
 """
 import sys
 import datetime as dt
@@ -35,8 +35,10 @@ while _i < len(_a):
     else:
         _i += 1
 
-YC = ["C", "D", "E", "F", "G"]        # Inputs year columns FY27..FY31
-SCOL = ["B", "C", "D", "E", "F"]      # scenario-sheet year columns
+YC = ["C", "D", "E", "F", "G", "H"]   # Inputs year columns: FY27 (approved budget) + FY28..FY32 forecast
+SCOL = ["B", "C", "D", "E", "F", "G"] # scenario-sheet year columns
+NY = 5                                 # forecast years
+NYR = NY + 1
 SCEN = ["Base", "Downside", "Upside"]
 LEVC = {"Base": "C", "Downside": "D", "Upside": "E"}   # lever columns on Inputs
 QN = 600
@@ -57,6 +59,7 @@ CODE_LIST = ",".join(dr.ORDER)
 
 wb = openpyxl.Workbook()
 wsD = wb.active; wsD.title = "Dashboard"
+wsMV = wb.create_sheet("Multi-Year View")
 wsI = wb.create_sheet("Inputs")
 wsE = wb.create_sheet("Enrollment")
 wsR_ = wb.create_sheet("Drivers")
@@ -70,13 +73,13 @@ for w in wb:
 # ================================================================== INPUTS
 ws = wsI
 put(ws, "A1", "INPUTS & ASSUMPTIONS - 15-driver model", f_title)
-put(ws, "A2", "Blue-on-yellow cells are inputs. FY27 = the QuickBooks budget; assumptions apply from FY28. All three scenarios calculate at once.", f_sub)
+put(ws, "A2", "Blue-on-yellow cells are inputs. FY27 = the approved QuickBooks budget (not forecast); the five forecast years are FY28-FY32. All three scenarios calculate at once.", f_sub)
 put(ws, "A3", "School name", f_bold); inp(ws, "C3", "Trinity Presbyterian School")
 ws.column_dimensions["A"].width = 52
 for c in range(2, 17):
     ws.column_dimensions[L(c)].width = 12.5
 R_LBL, R_END, R_START = 4, 5, 6
-put(ws, "A4", "Fiscal year"); hdr_row(ws, 4, 1, 7)
+put(ws, "A4", "Fiscal year"); hdr_row(ws, 4, 1, 8)
 put(ws, "A5", "Fiscal year ending"); put(ws, "A6", "Fiscal year starting")
 for i, c in enumerate(YC):
     if i == 0:
@@ -86,7 +89,7 @@ for i, c in enumerate(YC):
     put(ws, f"{c}4", f'="FY"&TEXT({c}5,"yy")', f_hdr, fill=fill_hdr, al=Alignment(horizontal="center"))
     put(ws, f"{c}6", f"=EOMONTH({c}5,-12)+1", fmt="m/d/yyyy")
 # --- scenarios
-section(ws, 8, "Scenarios  (all three calculate at once; the dashboard shows the one selected here)", 7)
+section(ws, 8, "Scenarios  (all three calculate at once; the dashboard shows the one selected here)", 8)
 put(ws, "A9", "Dashboard scenario", f_bold); inp(ws, "C9", ACTIVE)
 put(ws, "D9", "=MATCH(C9,C10:E10,0)", f_grey, "0"); put(ws, "E9", "<- scenario # (1 = Base)", f_grey)
 dvs = DataValidation(type="list", formula1='"Base,Downside,Upside"', allow_blank=False); ws.add_data_validation(dvs); dvs.add("C9")
@@ -112,74 +115,74 @@ for k, (code, lab, unit, vals) in enumerate(levers):
     put(ws, f"F{r}", f"=INDEX(C{r}:E{r},$D$9)", f_bold, PCT)
 R_DAYS = 20
 put(ws, "A21", "Sensitivity: fully loaded cost of +1 FTE (salary + taxes + benefits)"); inp(ws, "C21", 85000, NUM)
-put(ws, "H21", "Assumption - confirm. Used by the sensitivity line on the Dashboard", f_sub)
+put(ws, "J21", "Assumption - confirm. Used by the sensitivity line on the Dashboard", f_sub)
 put(ws, f"A{R_DAYS}", "Board target: days cash on hand"); inp(ws, f"C{R_DAYS}", 90, "0")
-put(ws, f"H{R_DAYS}", "Used for the dashboard watch list (set by the board)", f_sub)
+put(ws, f"J{R_DAYS}", "Used for the dashboard watch list (set by the board)", f_sub)
 # --- driver assumptions
-section(ws, 22, "Driver assumptions (base case; scenario levers are added on top)", 7)
+section(ws, 22, "Driver assumptions (base case; scenario levers are added on top)", 8)
 put(ws, "A23", "Assumption")
 for i, c in enumerate(YC):
     put(ws, f"{c}23", f"={c}$4")
-hdr_row(ws, 23, 1, 7)
+hdr_row(ws, 23, 1, 8)
 R_TUIT, R_SAL, R_BEN, R_INFL, R_YLD, R_STATE, R_FEES, R_GIVG, R_GIVD, R_OTH = range(24, 34)
-arows = [(R_TUIT, "Tuition rate increase %", [None, 0.05, 0.045, 0.045, 0.04], PCT, "Driver 2"),
-         (R_SAL, "Salary increase % (instructional and administrative)", [None, 0.03, 0.03, 0.03, 0.03], PCT, "Drivers 8, 9"),
-         (R_BEN, "Benefits cost increase % (medical, dental, retirement)", [None, 0.03, 0.03, 0.03, 0.03], PCT, "Driver 10"),
-         (R_INFL, "General inflation %", [None, 0.03, 0.03, 0.03, 0.03], PCT, "Drivers 11-14"),
-         (R_YLD, "Yield on interest-earning balances %", [None, 0.014, 0.014, 0.014, 0.014], PCT, "Driver 7 (interest)"),
-         (R_STATE, "State scholarship programs: change %", [None, 0, 0, 0, 0], PCT, "Driver 4 (S4K, Choose Act, AOSF)"),
-         (R_FEES, "Fees & tuition insurance per student: change %", [None, 0, 0, 0, 0], PCT, "Driver 5"),
-         (R_GIVG, "Giving: growth %", [None, 0, 0, 0, 0], PCT, "Driver 6"),
-         (R_GIVD, "Giving: one-time change $ (e.g. sponsorship ending)", [None, -50000, -50000, 0, 0], NUM, "Driver 6; prior model: corporate sponsors 100k, 50k, 0"),
-         (R_OTH, "Other income: growth %", [None, 0, 0, 0, 0], PCT, "Driver 7 (auxiliary, misc, athletics)")]
+arows = [(R_TUIT, "Tuition rate increase %", [None, 0.05, 0.045, 0.045, 0.04, 0.04], PCT, "Driver 2"),
+         (R_SAL, "Salary increase % (instructional and administrative)", [None, 0.03, 0.03, 0.03, 0.03, 0.03], PCT, "Drivers 8, 9"),
+         (R_BEN, "Benefits cost increase % (medical, dental, retirement)", [None, 0.03, 0.03, 0.03, 0.03, 0.03], PCT, "Driver 10"),
+         (R_INFL, "General inflation %", [None, 0.03, 0.03, 0.03, 0.03, 0.03], PCT, "Drivers 11-14"),
+         (R_YLD, "Yield on interest-earning balances %", [None, 0.014, 0.014, 0.014, 0.014, 0.014], PCT, "Driver 7 (interest)"),
+         (R_STATE, "State scholarship programs: change %", [None, 0, 0, 0, 0, 0], PCT, "Driver 4 (S4K, Choose Act, AOSF)"),
+         (R_FEES, "Fees & tuition insurance per student: change %", [None, 0, 0, 0, 0, 0], PCT, "Driver 5"),
+         (R_GIVG, "Giving: growth %", [None, 0, 0, 0, 0, 0], PCT, "Driver 6"),
+         (R_GIVD, "Giving: one-time change $ (e.g. sponsorship ending)", [None, -50000, -50000, 0, 0, 0], NUM, "Driver 6; prior model: corporate sponsors 100k, 50k, 0"),
+         (R_OTH, "Other income: growth %", [None, 0, 0, 0, 0, 0], PCT, "Driver 7 (auxiliary, misc, athletics)")]
 for r, lab, vals, fm, note in arows:
     put(ws, f"A{r}", lab)
     for c, v in zip(YC, vals):
         if v is not None:
             inp(ws, f"{c}{r}", v, fm)
-    put(ws, f"H{r}", note, f_sub)
+    put(ws, f"J{r}", note, f_sub)
 R_DEBTEND, R_DEBTMO, R_PTAX, R_INTBASE = 34, 35, 36, 37
 put(ws, f"A{R_DEBTEND}", "Final mortgage payment date"); inp(ws, f"C{R_DEBTEND}", dt.date(2029, 10, 31), "m/d/yyyy")
-put(ws, f"H{R_DEBTEND}", "Driver 15 stops after this month", f_sub)
+put(ws, f"J{R_DEBTEND}", "Driver 15 stops after this month", f_sub)
 put(ws, f"A{R_DEBTMO}", "Months of debt service paid in fiscal year")
 for c in YC:
     put(ws, f"{c}{R_DEBTMO}", f"=MAX(0,MIN(12,(YEAR($C${R_DEBTEND})-YEAR({c}6))*12+MONTH($C${R_DEBTEND})-MONTH({c}6)+1))", fmt="0")
 put(ws, f"A{R_PTAX}", "Payroll taxes as % of salaries")
-put(ws, f"H{R_PTAX}", "FY27 budget ratio (edit D:G to change)", f_sub)
+put(ws, f"J{R_PTAX}", "FY27 budget ratio (edit D:H to change)", f_sub)
 put(ws, f"A{R_INTBASE}", "Interest-earning balance at prior year-end")
-put(ws, f"H{R_INTBASE}", "Opening earning balances + reserve funding to date", f_sub)
+put(ws, f"J{R_INTBASE}", "Opening earning balances + reserve funding to date", f_sub)
 # --- strategic plan initiatives
 R_IT = 39
-section(ws, R_IT, "Strategic plan initiatives  (Operating = flows through the P&L; Capital = cash only, no P&L)", 14)
+section(ws, R_IT, "Strategic plan initiatives  (Operating = flows through the P&L; Capital = cash only, no P&L)", 16)
 h = ["Initiative", "Type", "On? (Y/N)", "Spend month (0=even, 1=Jul)"] + [f'="Cost "&{c}$4' for c in YC] + [f'="Offset "&{c}$4' for c in YC]
 for i, t in enumerate(h):
     put(ws, f"{L(i+1)}{R_IT+1}", t)
-hdr_row(ws, R_IT + 1, 1, 14); ws.row_dimensions[R_IT + 1].height = 40
+hdr_row(ws, R_IT + 1, 1, 16); ws.row_dimensions[R_IT + 1].height = 40
 IT1, IT2 = R_IT + 2, R_IT + 11
-seed = {0: ("Additional LS teacher (prior model: +$50k/yr)", "Operating", "Y", 0, [0, 50000, 100000, 150000, 200000]),
-        1: ("Lower School reconfiguration (enter cost)", "Capital", "Y", 0, [0, 0, 0, 0, 0])}
+seed = {0: ("Additional LS teacher (prior model: +$50k/yr)", "Operating", "Y", 0, [0, 50000, 100000, 150000, 200000, 200000]),
+        1: ("Lower School reconfiguration (enter cost)", "Capital", "Y", 0, [0, 0, 0, 0, 0, 0])}
 for i, r in enumerate(range(IT1, IT2 + 1)):
     sd = seed.get(i)
     inp(ws, f"A{r}", sd[0] if sd else None); inp(ws, f"B{r}", sd[1] if sd else None)
     inp(ws, f"C{r}", sd[2] if sd else None); inp(ws, f"D{r}", sd[3] if sd else None, "0")
-    for j in range(5):
+    for j in range(NYR):
         inp(ws, f"{L(5+j)}{r}", sd[4][j] if sd else None, NUM)
-        inp(ws, f"{L(10+j)}{r}", 0 if sd else None, NUM)
+        inp(ws, f"{L(5+NYR+j)}{r}", 0 if sd else None, NUM)
 R_ITOP, R_ITCAP = IT2 + 2, IT2 + 3
 put(ws, f"A{R_ITOP}", "Operating initiatives - net cost to P&L", f_bold); put(ws, f"A{R_ITCAP}", "Capital initiatives - net cash cost", f_bold)
-for j in range(5):
-    c, o = L(5 + j), L(10 + j)
+for j in range(NYR):
+    c, o = L(5 + j), L(5 + NYR + j)
     put(ws, f"{c}{R_ITOP}", f'=SUMPRODUCT(($B${IT1}:$B${IT2}="Operating")*($C${IT1}:$C${IT2}="Y")*({c}${IT1}:{c}${IT2}-{o}${IT1}:{o}${IT2}))', f_bold, NUM, fill_tot, border=top)
     put(ws, f"{c}{R_ITCAP}", f'=SUMPRODUCT(($B${IT1}:$B${IT2}="Capital")*($C${IT1}:$C${IT2}="Y")*({c}${IT1}:{c}${IT2}-{o}${IT1}:{o}${IT2}))', f_bold, NUM, fill_tot)
 dvo = DataValidation(type="list", formula1='"Operating,Capital"', allow_blank=True); dvy = DataValidation(type="list", formula1='"Y,N"', allow_blank=True)
 ws.add_data_validation(dvo); ws.add_data_validation(dvy); dvo.add(f"B{IT1}:B{IT2}"); dvy.add(f"C{IT1}:C{IT2}")
 # --- capital projects
 R_CP = R_ITCAP + 2
-section(ws, R_CP, "Capital projects & equipment (cash only; outside the operating P&L)", 7)
+section(ws, R_CP, "Capital projects & equipment (cash only; outside the operating P&L)", 8)
 put(ws, f"A{R_CP+1}", "Project"); put(ws, f"B{R_CP+1}", "Spend month (0=even, 1=Jul)")
 for c in YC:
     put(ws, f"{c}{R_CP+1}", f"={c}$4")
-hdr_row(ws, R_CP + 1, 1, 7); ws.row_dimensions[R_CP + 1].height = 40
+hdr_row(ws, R_CP + 1, 1, 8); ws.row_dimensions[R_CP + 1].height = 40
 CP1, CP2 = R_CP + 2, R_CP + 7
 for r in range(CP1, CP2 + 1):
     inp(ws, f"A{r}"); inp(ws, f"B{r}", 0, "0")
@@ -192,11 +195,11 @@ for c in YC:
     put(ws, f"{c}{R_CPT}", f"=SUM({c}{CP1}:{c}{CP2})", f_bold, NUM, fill_tot, border=top)
 # --- reserve funding
 R_RF = R_CPT + 2
-section(ws, R_RF, "Reserve funding (transfer from operating cash to reserves; cash-neutral overall)", 7)
+section(ws, R_RF, "Reserve funding (transfer from operating cash to reserves; cash-neutral overall)", 8)
 put(ws, f"A{R_RF+1}", "Transfer"); put(ws, f"B{R_RF+1}", "Month (0=even, 1=Jul)")
 for c in YC:
     put(ws, f"{c}{R_RF+1}", f"={c}$4")
-hdr_row(ws, R_RF + 1, 1, 7); ws.row_dimensions[R_RF + 1].height = 40
+hdr_row(ws, R_RF + 1, 1, 8); ws.row_dimensions[R_RF + 1].height = 40
 RF1, RF2 = R_RF + 2, R_RF + 3
 for r, t in [(RF1, "Operating reserve funding"), (RF2, "Repair & replacement (R&R) reserve funding")]:
     put(ws, f"A{r}", t); inp(ws, f"B{r}", 12, "0")
@@ -208,7 +211,7 @@ for c in YC:
     put(ws, f"{c}{R_RFT}", f"=SUM({c}{RF1}:{c}{RF2})", f_bold, NUM, fill_tot, border=top)
 # --- opening balances
 R_OB = R_RFT + 2
-section(ws, R_OB, "Opening cash & reserve balances", 7)
+section(ws, R_OB, "Opening cash & reserve balances", 8)
 put(ws, f"A{R_OB+1}", "Enter balances as of (day before the first fiscal month)"); put(ws, f"B{R_OB+1}", "=C6-1", f_bold, "m/d/yyyy")
 for i, t in enumerate(["Account", "Available for operations? (Y/N)", "Earns interest? (Y/N)", "Balance"]):
     put(ws, f"{L(i+1)}{R_OB+2}", t)
@@ -277,7 +280,7 @@ for r in (PR_TUI, PR_JUL, PR_EVEN):
 ws.conditional_formatting.add(f"P{SCH1}:P{SCH1+2}", FormulaRule(formula=[f"ABS(P{SCH1}-1)>0.0001"], fill=PatternFill("solid", bgColor="FFC7CE")))
 # --- actuals years
 R_AY = PR_EVEN + 2
-section(ws, R_AY, "Prior-year actuals loaded on QB Data (fiscal year ending, oldest to newest; blank = unused)", 7)
+section(ws, R_AY, "Prior-year actuals loaded on QB Data (fiscal year ending, oldest to newest; blank = unused)", 8)
 AY1 = R_AY + 1
 slot_L = [L(1 + 7 * k) for k in range(NSLOT)]        # QB Data slot first columns (slot 0 = budget)
 for k in range(5):
@@ -291,7 +294,7 @@ ws.freeze_panes = "B7"
 # ================================================================== ENROLLMENT (inputs + history)
 ws = wsE
 put(ws, "A1", "ENROLLMENT: FY27 headcount, tuition rates and roll-forward assumptions", f_title)
-put(ws, "A2", "Each scenario sheet rolls these grade by grade: prior grade x retention + new students (scenario levers adjust both).", f_sub)
+put(ws, "A2", "Each scenario sheet rolls these grade by grade: prior grade x ONE retention rate + new students entered by grade and year (scenario levers adjust both).", f_sub)
 ws.column_dimensions["A"].width = 44
 for c in range(2, 17):
     ws.column_dimensions[L(c)].width = 13
@@ -330,17 +333,25 @@ for k, v in USER_RET.items():
     ret_seed[k] = v
 for k, v in USER_NEW.items():
     new_seed[k] = v
+# one retention rate for every grade: the lowest grade-level history rate; grade differences are folded into the new-student seeds
+RET_ALL = min(v for v in ret_seed[2:])
+_prev = {2: enr27[0] + enr27[1]}
+for _g in range(3, 16):
+    _prev[_g] = enr27[_g - 1]
+for _g in range(2, 16):
+    new_seed[_g] = max(0, round(new_seed[_g] + (ret_seed[_g] - RET_ALL) * _prev[_g]))
 E_H, E1, E_TOT = 4, 5, 21
+R_RET = E_TOT + 2
 HR_T, HR_H, HR1 = 25, 26, 27
 HR_TOT, HR_LS, HR_MS, HR_US = HR1 + 15, HR1 + 16, HR1 + 17, HR1 + 18
 HR_YOY = HR_US + 1
 PR_T, PR_H, NPR1 = HR_YOY + 5, HR_YOY + 6, HR_YOY + 7
 HR_YR = NPR1 + 16        # helper row: fiscal year ending (year) for each history column
-hdr = ["Grade", "FY27 enrollment", "FY27 tuition rate", "Retention into grade", "New students FY28", "New students FY29", "New students FY30", "New students FY31",
+hdr = ["Grade", "FY27 enrollment", "FY27 tuition rate", "Retention (all grades)", "New students FY28", "New students FY29", "New students FY30", "New students FY31", "New students FY32",
        "History: 5-yr avg progression", "Suggested retention", "Suggested new students"]
 for i, t in enumerate(hdr):
     put(ws, f"{L(i+1)}{E_H}", t)
-hdr_row(ws, E_H, 1, 11); ws.row_dimensions[E_H].height = 44
+hdr_row(ws, E_H, 1, 12); ws.row_dimensions[E_H].height = 44
 for gi, g in enumerate(grades):
     r = E1 + gi
     put(ws, f"A{r}", g + (" (rate not in old model - enter)" if gi == 1 else ""))
@@ -352,20 +363,22 @@ for gi, g in enumerate(grades):
         put(ws, f"B{r}", f"=K{HR1+gi-1}", fmt="#,##0")
     inp(ws, f"C{r}", rate27[gi], NUM)
     if gi >= 2:
-        inp(ws, f"D{r}", ret_seed[gi], PCT)
+        put(ws, f"D{r}", f"=$B${R_RET}", fmt=PCT)
     else:
         put(ws, f"D{r}", "n/a", f_sub, al=Alignment(horizontal="right"))
-    for k in range(4):
+    for k in range(NY):
         inp(ws, f"{L(5+k)}{r}", new_seed[gi], "0")
     if gi >= 2:
         j = gi - 1
-        put(ws, f"I{r}", f"=L{NPR1+j-1}", fmt="0.000")
-        put(ws, f"J{r}", f'=IF(ISNUMBER(I{r}),MIN(1,I{r}),"")', fmt=PCT)
-        put(ws, f"K{r}", f'=IF(ISNUMBER(I{r}),ROUND(MAX(0,I{r}-1)*AVERAGE(F{HR1+j-1}:J{HR1+j-1}),0),"")', fmt="0")
+        put(ws, f"J{r}", f"=L{NPR1+j-1}", fmt="0.000")
+        put(ws, f"K{r}", f'=IF(ISNUMBER(J{r}),MIN(1,J{r}),"")', fmt=PCT)
+        put(ws, f"L{r}", f'=IF(ISNUMBER(J{r}),ROUND(MAX(0,J{r}-$B${R_RET})*AVERAGE(F{HR1+j-1}:J{HR1+j-1}),0),"")', fmt="0")
     elif gi == 0:
-        put(ws, f"K{r}", f'=IFERROR(ROUND(AVERAGE(I{HR1}:K{HR1}),0),"")', fmt="0")
+        put(ws, f"L{r}", f'=IFERROR(ROUND(AVERAGE(I{HR1}:K{HR1}),0),"")', fmt="0")
 put(ws, f"A{E_TOT}", "Total", f_bold); put(ws, f"B{E_TOT}", f"=SUM(B{E1}:B{E1+15})", f_bold, "#,##0", fill_tot, border=top)
-put(ws, f"A{E_TOT+2}", "K-4 is fed by both K-3 programs. Retention = share of the prior grade that advances; new students are additions. Suggestions (cols I:K) come from the history below.", f_sub)
+put(ws, f"A{R_RET}", "RETENTION - one rate for every grade and every forecast year", f_bold); inp(ws, f"B{R_RET}", RET_ALL, PCT)
+put(ws, f"C{R_RET}", "Share of each grade that returns and advances. Scenario levers adjust it. Seeded from the lowest grade-level history rate; grade differences are built into the new-student inputs.", f_sub)
+put(ws, f"A{R_RET+1}", "K-4 is fed by both K-3 programs. New students = additions by grade for each forecast year (blue cells, FY28-FY32). Suggestions (cols J:L) come from the history below, at the retention above.", f_sub)
 put(ws, f"A{HR_T}", "Enrollment history by grade (actual headcount) - the latest column drives FY27 enrollment above", f_bold)
 put(ws, f"A{HR_H}", "Grade")
 for c in range(10):
@@ -570,31 +583,31 @@ def build_scen(name):
     lc = LEVC[name]
     LV = {k: f"Inputs!${lc}${r}" for k, r in LR.items()}
     ws.column_dimensions["A"].width = 46
-    for c in range(2, 62):
+    for c in range(2, 76):
         ws.column_dimensions[L(c)].width = 12.5
     put(ws, "A1", f'=Inputs!$C$3&" - {name} scenario"', f_title)
     put(ws, "A2", "Everything on this sheet is a formula. Levers for this scenario come from Inputs; edit assumptions there.", f_sub)
     put(ws, "A4", "Fiscal year")
     for i, c in enumerate(SCOL):
         put(ws, f"{c}4", f"=Inputs!{YC[i]}$4")
-    hdr_row(ws, 4, 1, 6)
-    section(ws, 5, "Assumptions in this scenario (base + levers)", 6)
+    hdr_row(ws, 4, 1, 7)
+    section(ws, 5, "Assumptions in this scenario (base + levers)", 7)
     A_ROWS = [("a_tui", "Tuition rate increase %", R_TUIT, "tui"), ("a_sal", "Salary increase %", R_SAL, "sal"), ("a_ben", "Benefits cost increase %", R_BEN, "ben"),
               ("a_inf", "General inflation %", R_INFL, "inf"), ("a_yld", "Yield on interest-earning balances %", R_YLD, "yld")]
     for key, lab, ir, lv in A_ROWS:
         put(ws, f"A{SR[key]}", lab)
-        for i in range(1, 5):
+        for i in range(1, NYR):
             put(ws, f"{SCOL[i]}{SR[key]}", f"=Inputs!{YC[i]}{ir}+{LV[lv]}", fmt=PCT)
     put(ws, f"A{SR['cum']}", "Cumulative tuition-rate factor")
     put(ws, f"B{SR['cum']}", 1, f_norm, "0.0000")
-    for i in range(1, 5):
+    for i in range(1, NYR):
         put(ws, f"{SCOL[i]}{SR['cum']}", f"={SCOL[i-1]}{SR['cum']}*(1+{SCOL[i]}{SR['a_tui']})", fmt="0.0000")
-    section(ws, 13, "Enrollment (driver 1)", 6)
+    section(ws, 13, "Enrollment (driver 1)", 7)
     for gi, g in enumerate(grades):
         r = SR["g0"] + gi; ar = E1 + gi
         put(ws, f"A{r}", g)
         put(ws, f"B{r}", f"=Enrollment!B{ar}", f_link, "#,##0")
-        for i in range(1, 5):
+        for i in range(1, NYR):
             X, P = SCOL[i], SCOL[i - 1]
             newc = f"Enrollment!{L(4+i)}{ar}"
             if gi in (0, 1):
@@ -611,12 +624,12 @@ def build_scen(name):
         put(ws, f"{c}{SR['tot']}", f"=SUM({c}{g0}:{c}{g1})", f_bold, "#,##0", fill_tot, border=top)
         put(ws, f"{c}{SR['pot']}", f"=SUMPRODUCT({c}{g0}:{c}{g1},Enrollment!$C${E1}:$C${E1+15})", fmt=NUM)
         put(ws, f"{c}{SR['idx']}", f"={c}{SR['pot']}*{c}{SR['cum']}/$B${SR['pot']}", f_bold, "0.0000")
-    section(ws, 34, "Revenue drivers", 6)
+    section(ws, 34, "Revenue drivers", 7)
     def row(key, label, b, fn, bold=False, fmt=NUM, total=False):
         r = SR[key]
         put(ws, f"A{r}", label, f_bold if bold else f_norm)
         put(ws, f"B{r}", b, f_link if str(b).startswith("=Drivers") else (f_bold if bold else f_norm), fmt, fill_tot if total else None, border=top if total else None)
-        for i in range(1, 5):
+        for i in range(1, NYR):
             put(ws, f"{SCOL[i]}{r}", fn(SCOL[i], SCOL[i - 1], YC[i]), f_bold if bold else f_norm, fmt, fill_tot if total else None, border=top if total else None)
     dv = lambda key: f"=Drivers!H{D[key]}"
     s = SR
@@ -651,8 +664,8 @@ def build_scen(name):
     for c in SCOL:
         put(ws, f"{c}{s['exp']}", "=" + parts(c), f_bold, NUM, fill_tot, border=top)
         put(ws, f"{c}{s['net']}", f"={c}{s['rev']}-{c}{s['exp']}", f_bold, NUM, fill_tot, border=topbot)
-    ws.conditional_formatting.add(f"B{s['net']}:F{s['net']}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
-    section(ws, 59, "Metrics", 6)
+    ws.conditional_formatting.add(f"B{s['net']}:G{s['net']}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
+    section(ws, 59, "Metrics", 7)
     mets = [("salpct", "Salaries & benefits % of revenue", lambda c: f"=IF({c}{s['rev']}=0,0,({c}{s['sal1']}+{c}{s['sal2']}+{c}{s['ben']})/{c}{s['rev']})", PCT),
             ("nettuit", "Net tuition & fees per student", lambda c: f"=IF({c}{s['tot']}=0,0,({c}{s['gross']}+{c}{s['aid']}+{c}{s['state']}+{c}{s['fees']})/{c}{s['tot']})", NUM),
             ("cost", "Cost per student (total expenses / students)", lambda c: f"=IF({c}{s['tot']}=0,0,{c}{s['exp']}/{c}{s['tot']})", NUM),
@@ -661,8 +674,8 @@ def build_scen(name):
         put(ws, f"A{s[key]}", lab)
         for c in SCOL:
             put(ws, f"{c}{s[key]}", fn(c), fmt=fm)
-    section(ws, 65, "Cash flow: annual amounts by timing profile (feeds the monthly cash flow below)", 7)
-    put(ws, "G65", "Next FY (est.)", f_hdr, fill=fill_hdr)
+    section(ws, 65, "Cash flow: annual amounts by timing profile (feeds the monthly cash flow below)", 8)
+    put(ws, "H65", "Next FY (est.)", f_hdr, fill=fill_hdr)
     prof = [("p_tui", "Tuition-plan receipts (gross tuition + aid + state scholarships)", lambda c: f"={c}{s['gross']}+{c}{s['aid']}+{c}{s['state']}", "a_tui"),
             ("p_jul", "July-lump receipts (fees + giving)", lambda c: f"={c}{s['fees']}+{c}{s['giv']}", "a_inf"),
             ("p_even", "Even receipts (other income & interest)", lambda c: f"={c}{s['oth']}", "a_inf"),
@@ -671,9 +684,9 @@ def build_scen(name):
         put(ws, f"A{s[key]}", lab)
         for c in SCOL:
             put(ws, f"{c}{s[key]}", fn(c), fmt=NUM)
-        put(ws, f"G{s[key]}", f"=F{s[key]}*(1+F{s[gk]})", fmt=NUM)
+        put(ws, f"H{s[key]}", f"=G{s[key]}*(1+G{s[gk]})", fmt=NUM)
     # ---- monthly cash flow
-    NC = 12 * 5
+    NC = 12 * NYR
     CF = [L(2 + i) for i in range(NC)]
     r_d, r_fy, r_fm, r_fl = CF_H, CF_H + 1, CF_H + 2, CF_H + 3
     section(ws, CF_H - 1, "Monthly cash flow", 1 + NC)
@@ -681,7 +694,7 @@ def build_scen(name):
     for i, c in enumerate(CF):
         put(ws, f"{c}{r_d}", f"=EOMONTH(Inputs!$C$6,0)" if i == 0 else f"=EOMONTH({CF[i-1]}{r_d},1)", f_bold, DATE)
         put(ws, f"{c}{r_fy}", i // 12 + 1, f_norm); put(ws, f"{c}{r_fm}", i % 12 + 1, f_norm)
-        put(ws, f"{c}{r_fl}", f'="FY"&TEXT(INDEX(Inputs!$C$5:$G$5,{c}${r_fy}),"yy")', f_bold, al=Alignment(horizontal="right"))
+        put(ws, f"{c}{r_fl}", f'="FY"&TEXT(INDEX(Inputs!$C$5:$H$5,{c}${r_fy}),"yy")', f_bold, al=Alignment(horizontal="right"))
     hdr_row(ws, r_d, 1, 1 + NC)
     for c in CF:
         ws[f"{c}{r_d}"].number_format = DATE; ws[f"{c}{r_d}"].alignment = Alignment(horizontal="right")
@@ -694,11 +707,11 @@ def build_scen(name):
     for k, t in labs.items():
         put(ws, f"A{R[k]}", t, f_bold if k in ("opn", "oe", "re_", "tot", "rtot") else (f_sub if k == "flag" else f_norm))
     def prof_f(c, rowkey, prow, has_prior):
-        base = f"INDEX($B${s[rowkey]}:$G${s[rowkey]},{c}${r_fy})*INDEX(Inputs!$B${prow}:$O${prow},{c}${r_fm}+2)"
+        base = f"INDEX($B${s[rowkey]}:$H${s[rowkey]},{c}${r_fy})*INDEX(Inputs!$B${prow}:$O${prow},{c}${r_fm}+2)"
         if not has_prior:
             return base
-        return (base + f"+IF({c}${r_fm}=11,INDEX($B${s[rowkey]}:$G${s[rowkey]},{c}${r_fy}+1)*INDEX(Inputs!$B${prow}:$O${prow},1),0)"
-                f"+IF({c}${r_fm}=12,INDEX($B${s[rowkey]}:$G${s[rowkey]},{c}${r_fy}+1)*INDEX(Inputs!$B${prow}:$O${prow},2),0)")
+        return (base + f"+IF({c}${r_fm}=11,INDEX($B${s[rowkey]}:$H${s[rowkey]},{c}${r_fy}+1)*INDEX(Inputs!$B${prow}:$O${prow},1),0)"
+                f"+IF({c}${r_fm}=12,INDEX($B${s[rowkey]}:$H${s[rowkey]},{c}${r_fy}+1)*INDEX(Inputs!$B${prow}:$O${prow},2),0)")
     IB, IC_ = f"Inputs!$B${IT1}:$B${IT2}", f"Inputs!$C${IT1}:$C${IT2}"
     for i, c in enumerate(CF):
         prev = CF[i - 1] if i else None
@@ -708,11 +721,11 @@ def build_scen(name):
         put(ws, f"{c}{R['rtot']}", f"=SUM({c}{R['rt']}:{c}{R['re']})", f_bold, NUM, fill_tot, border=top)
         put(ws, f"{c}{R['dis']}", "=-(" + prof_f(c, "p_exp", PR_EVEN, False) + ")", fmt=NUM)
         put(ws, f"{c}{R['opn']}", f"={c}{R['rtot']}+{c}{R['dis']}", f_bold, NUM, fill_tot)
-        cap_i = (f"SUMPRODUCT(({IB}=\"Capital\")*({IC_}=\"Y\")*(INDEX(Inputs!$E${IT1}:$I${IT2},0,{c}${r_fy})-INDEX(Inputs!$J${IT1}:$N${IT2},0,{c}${r_fy}))"
+        cap_i = (f"SUMPRODUCT(({IB}=\"Capital\")*({IC_}=\"Y\")*(INDEX(Inputs!$E${IT1}:$J${IT2},0,{c}${r_fy})-INDEX(Inputs!$K${IT1}:$P${IT2},0,{c}${r_fy}))"
                  f"*((Inputs!$D${IT1}:$D${IT2}={c}${r_fm})+(Inputs!$D${IT1}:$D${IT2}=0)/12))")
-        cap_p = f"SUMPRODUCT(INDEX(Inputs!$C${CP1}:$G${CP2},0,{c}${r_fy})*((Inputs!$B${CP1}:$B${CP2}={c}${r_fm})+(Inputs!$B${CP1}:$B${CP2}=0)/12))"
+        cap_p = f"SUMPRODUCT(INDEX(Inputs!$C${CP1}:$H${CP2},0,{c}${r_fy})*((Inputs!$B${CP1}:$B${CP2}={c}${r_fm})+(Inputs!$B${CP1}:$B${CP2}=0)/12))"
         put(ws, f"{c}{R['cap']}", f"=-({cap_i}+{cap_p})", fmt=NUM)
-        trf = "+".join(f"INDEX(Inputs!$C${rr}:$G${rr},{c}${r_fy})*((Inputs!$B${rr}={c}${r_fm})+(Inputs!$B${rr}=0)/12)" for rr in (RF1, RF2))
+        trf = "+".join(f"INDEX(Inputs!$C${rr}:$H${rr},{c}${r_fy})*((Inputs!$B${rr}={c}${r_fm})+(Inputs!$B${rr}=0)/12)" for rr in (RF1, RF2))
         put(ws, f"{c}{R['trn']}", f"=-({trf})", fmt=NUM)
         put(ws, f"{c}{R['ob']}", f"=Inputs!$D${R_OBA}" if i == 0 else f"={prev}{R['oe']}", fmt=NUM)
         put(ws, f"{c}{R['onet']}", f"={c}{R['opn']}", fmt=NUM)
@@ -726,7 +739,7 @@ def build_scen(name):
     ws.conditional_formatting.add(f"B{R['oe']}:{CF[-1]}{R['oe']}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
     # ---- annual cash summary (rows after the metrics)
     A0 = R["flag"] + 3
-    section(ws, A0 - 1, "Annual cash summary", 6)
+    section(ws, A0 - 1, "Annual cash summary", 7)
     put(ws, f"A{A0}", "Fiscal year #", f_grey)
     for i, c in enumerate(SCOL):
         put(ws, f"{c}{A0}", i + 1, f_grey, "0")
@@ -759,7 +772,7 @@ def build_scen(name):
     put(ws, f"A{AS['s1']}", "+1% tuition (net revenue)"); put(ws, f"B{AS['s1']}", f"=0.01*(C{s['gross']}+C{s['aid']})-0.01*C{s['stb']}", fmt=NUM)
     put(ws, f"A{AS['s2']}", "Net revenue per additional student"); put(ws, f"B{AS['s2']}", f"=(C{s['gross']}+C{s['aid']}+C{s['fees']}-C{s['food']}-C{s['stb']})/C{s['tot']}", fmt=NUM)
     put(ws, f"A{AS['s3']}", "+1 FTE (net revenue)"); put(ws, f"B{AS['s3']}", "=-Inputs!$C$21", fmt=NUM)
-    ws.conditional_formatting.add(f"B{AS['low']}:F{AS['low']}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
+    ws.conditional_formatting.add(f"B{AS['low']}:G{AS['low']}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
     ws.freeze_panes = "B5"
     ws.page_setup.orientation = "landscape"; ws.page_setup.fitToWidth = 1; ws.page_setup.fitToHeight = 0
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
@@ -767,18 +780,103 @@ def build_scen(name):
 AS = {nm: build_scen(nm) for nm in SCEN}
 chk = [(34, "FY27 budget: driver net vs QuickBooks 'Net Operating Revenue' (should be 0)", f"=IF({net_qb}=0,0,ROUND(H{D['net']}-{net_qb},0))"),
        (35, "Accounts on QB Data not on the Account Map (count)", "=" + "+".join(f"COUNTIF('QB Data'!${s_['F']}$1:${s_['F']}${QN},\"UNMAPPED\")" for s_ in slots)),
-       (36, "Cash flow reconciles to P&L, all scenarios (should be 0)", "=" + "+".join(f"SUMPRODUCT(ABS({nm}!B{AS[nm]['b4']}:F{AS[nm]['b4']}))" for nm in SCEN)),
+       (36, "Cash flow reconciles to P&L, all scenarios (should be 0)", "=" + "+".join(f"SUMPRODUCT(ABS({nm}!B{AS[nm]['b4']}:G{AS[nm]['b4']}))" for nm in SCEN)),
        (37, "Cash-timing rows on Inputs not totalling 100% (count)",
         f"=SUMPRODUCT(--(ABS(Inputs!P{SCH1}:P{SCH1+2}-1)>0.0001))+SUMPRODUCT(--(ABS(Inputs!P{PR_TUI}:P{PR_EVEN}-1)>0.0001))")]
 for rr, lab, f in chk:
     put(wsR_, f"B{rr}", lab); put(wsR_, f"C{rr}", f, fmt=NUM)
 # payroll-tax ratio (FY27 budget) used by every scenario
 put(wsI, f"C{R_PTAX}", f"=IF(Drivers!H{D['sal1']}+Drivers!H{D['sal2']}=0,0,Drivers!H{D['tax']}/(Drivers!H{D['sal1']}+Drivers!H{D['sal2']}))", fmt=PCT)
-for i in range(1, 5):
+for i in range(1, NYR):
     put(wsI, f"{YC[i]}{R_PTAX}", f"=C{R_PTAX}", fmt=PCT)
 put(wsR_, "C38", '=IF(AND(ABS(C34)<1,C35=0,C36=0,C37=0),"OK","CHECK - see rows 34-37 on the Drivers tab")', f_bold)
 wsR_.conditional_formatting.add("C38", FormulaRule(formula=['C38="OK"'], font=Font(name=FONT, bold=True, color="00803C")))
 wsR_.conditional_formatting.add("C38", FormulaRule(formula=['LEFT(C38,5)="CHECK"'], font=Font(name=FONT, bold=True, color="C00000")))
+
+# ================================================================== MULTI-YEAR VIEW (actuals + approved budget + 5 forecast years)
+ws = wsMV
+put(ws, "A1", '=Inputs!$C$3&" - ACTUALS, APPROVED BUDGET AND FIVE-YEAR FORECAST"', f_title)
+put(ws, "A2", '="Prior-year actuals | "&Inputs!C4&" approved budget | "&Inputs!D4&"-"&Inputs!H4&" forecast (scenario: "&Inputs!C9&"; change it on Inputs)"', f_sub)
+ws.column_dimensions["A"].width = 44
+for c in range(2, 14):
+    ws.column_dimensions[L(c)].width = 13
+put(ws, "A4", "Driver")
+for k in range(5):
+    put(ws, f"{L(2+k)}4", f"=Drivers!{L(3+k)}5")
+put(ws, "G4", "=Inputs!C4&\" budget\"")
+for i in range(1, NYR):
+    put(ws, f"{L(7+i)}4", f'=Inputs!{YC[i]}4&" forecast"')
+put(ws, "M4", "5-yr CAGR (budget to FY32)")
+hdr_row(ws, 4, 1, 13); ws.row_dimensions[4].height = 32
+section(ws, 3, "", 13)
+MV = [("enr", "enr", "Enrollment (students)", "#,##0", True), ("gross", "gross", "2  Gross tuition", NUM, False), ("aid", "aid", "3  Financial aid & discounts", NUM, False),
+      ("state", "state", "4  State scholarship programs", NUM, False), ("fees", "fees", "5  Fees & tuition insurance", NUM, False),
+      ("giv", "giv", "6  Giving & contributions", NUM, False), ("oth", "oth", "7  Other income & interest", NUM, False), ("rev", "rev", "TOTAL REVENUE", NUM, True),
+      None, ("sal1", "sal1", "8  Instructional salaries", NUM, False), ("sal2", "sal2", "9  Administrative & maintenance salaries", NUM, False),
+      ("ben", "ben", "10 Benefits & payroll taxes", NUM, False), ("food", "food", "11 Food service", NUM, False), ("fac", "fac", "12 Facilities, utilities & maintenance", NUM, False),
+      ("prog", "prog", "13 Instruction, athletics (net) & technology", NUM, False), ("adm", "adm", "14 Administration & other operating", NUM, False),
+      ("debt", "debt", "15 Debt service (mortgage)", NUM, False), ("strat", None, "Strategic plan initiatives (operating, net)", NUM, False),
+      ("exp", "exp", "TOTAL EXPENSES", NUM, True), None, ("net", "net", "NET REVENUE (SURPLUS / DEFICIT)", NUM, True)]
+r = 5
+MVR = {}
+for it in MV:
+    if it is None:
+        r += 1; continue
+    key, dkey, lab, fm, bold = it
+    MVR[key] = r
+    put(ws, f"A{r}", lab, f_bold if bold else f_norm)
+    for k in range(5):
+        if dkey:
+            put(ws, f"{L(2+k)}{r}", f"=Drivers!{L(3+k)}{D[dkey]}", f_bold if bold else f_norm, fm)
+    if key == "strat":
+        pass
+    elif dkey:
+        pass
+    for i in range(NYR):
+        col = L(7 + i)
+        src = SCOL[i]
+        row_in_scen = SR[key] if key != "enr" else SR["tot"]
+        f = "=CHOOSE(Inputs!$D$9,Base!{c}{r},Downside!{c}{r},Upside!{c}{r})".format(c=src, r=row_in_scen)
+        put(ws, f"{col}{r}", f, f_bold if bold else f_norm, fm, fill_tot if key in ("rev", "exp", "net") else None, border=top if key in ("rev", "exp") else (topbot if key == "net" else None))
+    if key not in ("net", "strat"):
+        put(ws, f"M{r}", f'=IF(AND(ISNUMBER(G{r}),G{r}>0,L{r}>0),(L{r}/G{r})^(1/{NY})-1,"")', fmt=PCT)
+    if key in ("rev", "exp", "net"):
+        for k in range(5):
+            ws[f"{L(2+k)}{r}"].fill = fill_tot
+    r += 1
+r += 1
+section(ws, r, "Key metrics", 13); r += 1
+MET = [("Salaries & benefits % of revenue", "salpct", PCT), ("Net tuition & fees per student", "nettuit", NUM), ("Cost per student (total expenses / students)", "cost", NUM), ("Financial aid % of gross tuition", "aidpct", PCT)]
+for lab, key, fm in MET:
+    put(ws, f"A{r}", lab)
+    for k in range(5):
+        e, rv, ex, gr, ad, st, fe, sa1, sa2, be = (f"{L(2+k)}{MVR[x]}" for x in ("enr", "rev", "exp", "gross", "aid", "state", "fees", "sal1", "sal2", "ben"))
+        if key == "salpct":
+            f = f'=IF(AND(ISNUMBER({rv}),{rv}<>0),({sa1}+{sa2}+{be})/{rv},"")'
+        elif key == "nettuit":
+            f = f'=IF(AND(ISNUMBER({e}),{e}>0),({gr}+{ad}+{st}+{fe})/{e},"")'
+        elif key == "cost":
+            f = f'=IF(AND(ISNUMBER({e}),{e}>0,ISNUMBER({ex})),{ex}/{e},"")'
+        else:
+            f = f'=IF(AND(ISNUMBER({gr}),{gr}<>0),-{ad}/{gr},"")'
+        put(ws, f"{L(2+k)}{r}", f, fmt=fm)
+    for i in range(NYR):
+        put(ws, f"{L(7+i)}{r}", f"=CHOOSE(Inputs!$D$9,Base!{SCOL[i]}{SR[key]},Downside!{SCOL[i]}{SR[key]},Upside!{SCOL[i]}{SR[key]})", fmt=fm)
+    r += 1
+put(ws, f"A{r}", "Total cash & reserves - end of year")
+put(ws, f"A{r+1}", "Days cash on hand")
+for i in range(NYR):
+    for off, key, fm in ((0, "tot", NUM), (1, "days", "0")):
+        put(ws, f"{L(7+i)}{r+off}", f"=CHOOSE(Inputs!$D$9,Base!{SCOL[i]}{AS['Base'][key]},Downside!{SCOL[i]}{AS['Downside'][key]},Upside!{SCOL[i]}{AS['Upside'][key]})", fmt=fm)
+r += 3
+put(ws, f"A{r}", "Notes", f_bold)
+for t in ["Actuals come from the prior-year Statement of Activity exports (QB Data), mapped to drivers on Account Map; account-level history is on Account Map columns F:K.",
+          "The FY27 column is the approved QuickBooks budget, not a forecast. Cash flow starts from the opening balances on Inputs (update them to projected 6/30 balances).",
+          "Actuals show aid as a negative amount, like the budget; years with no actuals loaded are blank."]:
+    r += 1; put(ws, f"A{r}", t, f_sub)
+ws.freeze_panes = "B5"
+ws.page_setup.orientation = "landscape"; ws.page_setup.fitToWidth = 1; ws.page_setup.fitToHeight = 0
+ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
 
 # ================================================================== DASHBOARD
 sel = lambda cell: f"CHOOSE(Inputs!$D$9,Base!{cell},Downside!{cell},Upside!{cell})"
@@ -816,10 +914,11 @@ txt = ["15-DRIVER FORECAST MODEL - READ ME", "",
        "TABS",
        "  Dashboard     One portrait page for the board: watch list, eight key figures, four charts, five-year outlook and scenario comparison. Choose the displayed scenario on Inputs.",
        "                 Also shows a one-line sensitivity of first-forecast-year net revenue: +1% tuition, +/-10 students, +1 FTE (first-order; the FTE cost is an Inputs assumption - confirm it).",
+       "  Multi-Year View  One table: up to five years of actuals, the approved FY27 budget and the five forecast years (FY28-FY32) by driver, plus key metrics and cash.",
        "  Inputs        Every assumption: scenario levers, driver assumptions by year, initiatives, capital, reserves, opening cash, payment plans.",
-       "  Enrollment    FY27 headcount, tuition rates, retention and new-student assumptions, and ten years of history with suggestions.",
+       "  Enrollment    FY27 headcount, tuition rates, ONE retention rate for all grades and years, new students by grade for each forecast year, and ten years of history with suggestions.",
        "  Drivers       History (up to five prior years) and the FY27 budget for each driver, built from the QuickBooks exports; model checks.",
-       "  Base / Downside / Upside   The full five-year forecast and 60-month cash flow for each scenario. Identical formulas; only the scenario levers differ.",
+       "  Base / Downside / Upside   FY27 budget, five forecast years (FY28-FY32) and 72-month cash flow for each scenario. Identical formulas; only the scenario levers differ.",
        "  QB Data       Paste QuickBooks exports here (budget + up to five prior years). Account Map assigns each account to a driver.",
        "  Account Map   One row per QuickBooks account: the driver it belongs to and a sign flip where needed. Accounts not on the map are flagged and added to the nearest 'other' driver.", "",
        "UPDATING",
@@ -834,7 +933,7 @@ txt = ["15-DRIVER FORECAST MODEL - READ ME", "",
        "  - Strategic initiatives are incremental to the QuickBooks account '500265 Strategic Plan Expenses' (in driver 14).", "",
        "SIMPLIFICATIONS",
        "  - Mortgage principal and interest are one expense line; interest income uses prior year-end balances (no circularity); salaries are not modelled by position - use the initiatives table for added positions.",
-       "  - The cash flow starts in the first month of FY27 from the opening balances on Inputs (seeded from the old model: update them)."]
+       "  - FY27 is the approved budget, not a forecast. The cash flow starts in the first month of FY27 from the opening balances on Inputs (seeded from the old model: update them to projected 6/30/27 balances)."]
 heads = ("WHAT", "THE 15", "TABS", "UPDATING", "SCENARIOS", "CLASSIF", "SIMPLIF")
 for i, t in enumerate(txt, start=1):
     put(ws, f"A{i}", t, f_title if i == 1 else (f_bold if t.startswith(heads) else f_norm))

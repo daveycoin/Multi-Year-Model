@@ -7,6 +7,8 @@ Two workbooks, same school data, both with Base / Downside / Upside scenarios an
 | `Multi-Year_Forecast_Model.xlsx` | The detailed model: every QuickBooks account, line-by-line budgeting, monthly cash flow, prior-year trends and recommended budgets. One scenario is active at a time; saved snapshots feed the dashboard comparison (Scenarios tab). |
 | `Trinity_15-Driver_Forecast_Model.xlsx` | The simplified model: 15 drivers explain nearly all of the budget; all three scenarios calculate side by side. For planning, board discussion and what-if work. |
 
+**Time frame:** FY27 is shown as the approved budget (not forecast); the forecast is the five future fiscal years FY28-FY32 with a 72-month cash flow. Each workbook has a **Multi-Year View** tab with all prior actuals, the FY27 budget and the five forecast years side by side. On **Enrollment**, one retention rate drives every grade and year, and new students are entered by grade for each forecast year.
+
 Open either in Excel and read its **Read Me** tab. The Summary (detailed) and Dashboard (both) show a one-line sensitivity: +1% tuition, +/-10 students, +1 FTE.
 
 ## Regenerating the workbooks
