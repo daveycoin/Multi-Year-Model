@@ -141,6 +141,7 @@ def make_dashboard(ws, src):
         ch.width, ch.height = W, H
         ch.legend.position = "b"
         ch.y_axis.delete = False; ch.x_axis.delete = False
+        ch.visible_cells_only = False
         ws.add_chart(ch, anchor)
 
     # ------------------------------------------------------------ tables

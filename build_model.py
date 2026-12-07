@@ -724,6 +724,7 @@ ech.x_axis.number_format = "0"; ech.x_axis.majorUnit = 1
 ech.y_axis.number_format = "#,##0"
 ech.y_axis.delete = False; ech.x_axis.delete = False
 ech.legend.position = "b"
+ech.visible_cells_only = False
 ws.add_chart(ech, f"A{CH0+5}")
 ws.freeze_panes = "B5"
 
@@ -1320,6 +1321,7 @@ ch.x_axis.number_format = "0"; ch.x_axis.majorUnit = 1
 ch.y_axis.number_format = "#,##0"
 ch.y_axis.delete = False; ch.x_axis.delete = False
 ch.legend.position = "b"
+ch.visible_cells_only = False
 ws.add_chart(ch, "A27")
 # --- detail table
 TR_Y = TR1 - 2
