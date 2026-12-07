@@ -890,7 +890,7 @@ dsrc = dict(
     labels=[f"Inputs!{c}$4" for c in YC], years=[f"YEAR(Inputs!{c}$5)" for c in YC],
     hist_x=[f"Enrollment!{c}{HR_YR}" for c in HC], hist_y=[f"Enrollment!{c}{HR_TOT}" for c in HC],
     enroll=[sel(f"{c}{s['tot']}") for c in SCOL], rev=[sel(f"{c}{s['rev']}") for c in SCOL], exp=[sel(f"{c}{s['exp']}") for c in SCOL],
-    net=[sel(f"{c}{s['net']}") for c in SCOL], cash=[sel(f"{c}{a['tot']}") for c in SCOL], low=[sel(f"{c}{a['low']}") for c in SCOL],
+    net=[sel(f"{c}{s['net']}") for c in SCOL], cash=[sel(f"{c}{a['tot']}") for c in SCOL], low=[sel(f"{c}{a['low']}") for c in SCOL], opcash=[sel(f"{c}{a['oe']}") for c in SCOL],
     days=[sel(f"{c}{a['days']}") for c in SCOL], salpct=[sel(f"{c}{s['salpct']}") for c in SCOL], nettuit=[sel(f"{c}{s['nettuit']}") for c in SCOL],
     cost=[sel(f"{c}{s['cost']}") for c in SCOL], aid=[sel(f"{c}{s['aidpct']}") for c in SCOL], low_month=[sel(f"{c}{a['lowm']}") for c in SCOL],
     scen={nm: dict(net=[f"{nm}!{c}{s['net']}" for c in SCOL], cash=[f"{nm}!{c}{a['tot']}" for c in SCOL], enroll=[f"{nm}!{c}{s['tot']}" for c in SCOL],

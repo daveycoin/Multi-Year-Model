@@ -36,8 +36,9 @@ def make_dashboard(ws, src):
             (9, "Ending cash & reserves", src["cash"]), (10, "Lowest month-end operating cash", src["low"]),
             (11, "Days cash on hand", src["days"]), (12, "Salaries & benefits % of revenue", src["salpct"]),
             (13, "Net tuition per student", src["nettuit"]), (14, "Cost per student", src["cost"]),
-            (15, "Financial aid % of gross tuition", src["aid"]), (16, "Month of lowest operating cash", src["low_month"])]
-    fmts = {3: None, 4: "0", 5: "#,##0", 6: NUM, 7: NUM, 8: NUM, 9: NUM, 10: NUM, 11: "0", 12: PCT, 13: NUM, 14: NUM, 15: PCT, 16: DATE}
+            (15, "Financial aid % of gross tuition", src["aid"]), (16, "Month of lowest operating cash", src["low_month"]),
+            (17, "Ending operating cash (excl. reserves & restricted)", src["opcash"])]
+    fmts = {3: None, 4: "0", 5: "#,##0", 6: NUM, 7: NUM, 8: NUM, 9: NUM, 10: NUM, 11: "0", 12: PCT, 13: NUM, 14: NUM, 15: PCT, 16: DATE, 17: NUM}
     for r, lab, exprs in rows:
         put(ws, f"N{r}", lab, f_grey)
         for i, e in enumerate(exprs):
@@ -127,8 +128,8 @@ def make_dashboard(ws, src):
     c2.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3))
     c2.y_axis.number_format = '$#,##0,"K"'; c2.gapWidth = 60
     # 3 cash
-    c3 = LineChart(); c3.title = "Cash position"
-    for r, nm, col, dash in ((9, "Ending cash & reserves", NAVY, None), (10, "Lowest month-end operating cash", RED, "dash")):
+    c3 = LineChart(); c3.title = "Operating cash (excludes reserves & restricted)"
+    for r, nm, col, dash in ((17, "Ending operating cash", NAVY, None), (10, "Lowest month-end operating cash", RED, "dash")):
         s = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=r), title=nm); style_series(s, col, dash); c3.series.append(s)
     c3.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3)); c3.y_axis.number_format = '$#,##0,"K"'
     # 4 scenario comparison of net revenue

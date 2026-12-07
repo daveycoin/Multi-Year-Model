@@ -1541,7 +1541,7 @@ dsrc = dict(
     labels=[f"Inputs!{c}${R_LBL}" for c in YC], years=[f"YEAR(Inputs!{c}${R_END})" for c in YC],
     hist_x=[f"Enrollment!{c}{CH0+1}" for c in HC], hist_y=[f"Enrollment!{c}{HR_TOT}" for c in HC],
     enroll=[f"Summary!{c}6" for c in SC], rev=[f"Summary!{c}15" for c in SC], exp=[f"Summary!{c}24" for c in SC], net=[f"Summary!{c}30" for c in SC],
-    cash=[f"'CF Summary'!{c}{S_TOT}" for c in SC], low=[f"'CF Summary'!{c}{S_LOW}" for c in SC], days=[f"'CF Summary'!{c}{S_DAYS}" for c in SC],
+    cash=[f"'CF Summary'!{c}{S_TOT}" for c in SC], low=[f"'CF Summary'!{c}{S_LOW}" for c in SC], opcash=[f"'CF Summary'!{c}{S_END}" for c in SC], days=[f"'CF Summary'!{c}{S_DAYS}" for c in SC],
     salpct=[f"Summary!{c}33" for c in SC], nettuit=[f"Summary!{c}34" for c in SC],
     cost=[f"Summary!{c}24/Summary!{c}6" for c in SC], aid=[aid_expr(i) for i in range(NYR)],
     low_month=[f"'CF Summary'!{c}{S_LOWM}" for c in SC],
