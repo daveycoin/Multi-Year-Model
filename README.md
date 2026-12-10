@@ -39,3 +39,7 @@ The first fiscal year-end is read from the budget export's report period (overri
 ## Cash balances during the year
 
 On Inputs, enter the latest balances and the month-end date they are as of. Months up to that date stay on the cash flow as shaded budget-based estimates; the balances you enter are exact at that date and later months roll forward from them.
+
+## Keeping both workbooks on the same assumptions
+
+`python3 build_simple.py <budget export> <out.xlsx> ... --match <detailed workbook>` copies the scenario levers, growth assumptions, cash balances and date, tuition rates, retention and new-student inputs from the detailed workbook into the 15-driver workbook. Edit assumptions in the detailed workbook, then rebuild with `--carry <detailed workbook>` (detailed) and `--match <detailed workbook>` (15-driver).

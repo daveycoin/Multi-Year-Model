@@ -12,6 +12,7 @@ from openpyxl.formatting.rule import CellIsRule, FormulaRule
 import json
 from dashboard import make_dashboard
 from xl_common import dynamize, stamp_expr, make_rollover
+import polish as _polish
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 ACTUALS, ENR_PATH = {}, None      # optional: --actuals 2024=file ... --enrollment history.xlsx
@@ -251,7 +252,7 @@ for c in range(2, 17):
     ws.column_dimensions[L(c)].width = 12.5
 R_LBL, R_END, R_START = 4, 5, 6
 put(ws, f"A{R_LBL}", "Fiscal year", f_hdr)
-hdr_row(ws, R_LBL, 1, 1 + NYR)
+hdr_row(ws, R_LBL, 1, 2 + NYR)
 put(ws, f"A{R_END}", "Fiscal year ending")
 put(ws, f"A{R_START}", "Fiscal year starting")
 for i, c in enumerate(YC):
@@ -262,7 +263,7 @@ for i, c in enumerate(YC):
     put(ws, f"{c}{R_LBL}", f'="FY"&TEXT({c}{R_END},"yy")', f_hdr, fill=fill_hdr, al=Alignment(horizontal="center"))
     put(ws, f"{c}{R_START}", f"=EOMONTH({c}{R_END},-12)+1", fmt="m/d/yyyy")
 R_TUIT, R_SAL, R_BEN, R_INFL, R_YLD, R_DEBTEND, R_DEBTMO, R_INTBASE = 9, 10, 11, 12, 13, 14, 15, 16
-section(ws, 8, "Growth assumptions  (FY27 is the approved budget; assumptions drive FY28-FY32)", 1 + NYR)
+section(ws, 8, "Growth assumptions  (FY27 is the approved budget; assumptions drive FY28-FY32)", 2 + NYR)
 rows = [(R_TUIT, "Tuition rate increase %", [0.04, 0.05, 0.045, 0.045, 0.04, 0.04], "Raises the grade rates on Enrollment (FY28+). FY27 is already in the budget: grey = reference only"),
         (R_SAL, "Salary increase %", [0.025, 0.03, 0.03, 0.03, 0.03, 0.03], "Lines using the 'Salary' method (FY28+; FY27 grey = reference only)"),
         (R_BEN, "Benefits cost increase % (medical, dental)", [None, 0.03, 0.03, 0.03, 0.03, 0.03], "Lines using the 'Benefits' method"),
@@ -288,7 +289,7 @@ put(ws, f"A{R_INTBASE}", "Interest-earning balance at prior year-end")
 # --- scenarios
 R_SC = 18
 SCEN = ["Base", "Downside", "Upside"]
-section(ws, R_SC, "Scenarios  (levers shift the base assumptions above and the enrollment roll-forward; pick the active one here)", 1 + NYR)
+section(ws, R_SC, "Scenarios  (levers shift the base assumptions above and the enrollment roll-forward; pick the active one here)", 2 + NYR)
 put(ws, f"A{R_SC+1}", "Active scenario", f_bold); inp(ws, f"C{R_SC+1}", ACTIVE_SCEN)
 put(ws, f"D{R_SC+1}", f"=MATCH(C{R_SC+1},C{R_SC+2}:E{R_SC+2},0)", f_grey, "0")
 put(ws, f"E{R_SC+1}", "<- scenario # (1 = Base)", f_grey)
@@ -321,7 +322,7 @@ R_EFF = R_DAYS + 1                         # 31 header
 put(ws, f"A{R_EFF}", "Effective growth assumptions (base + active scenario) - used by the model")
 for i, c in enumerate(YC):
     put(ws, f"{c}{R_EFF}", f"={c}${R_LBL}")
-hdr_row(ws, R_EFF, 1, 1 + NYR)
+hdr_row(ws, R_EFF, 1, 2 + NYR)
 eff = [("Tuition rate increase %", R_TUIT, "tui"), ("Salary increase %", R_SAL, "sal"), ("Benefits cost increase %", R_BEN, "ben"),
        ("General inflation %", R_INFL, "inf"), ("Yield on interest-earning balances %", R_YLD, "yld")]
 EFFROW = {}
@@ -373,11 +374,11 @@ dv.add(f"B{IT1}:B{IT2}"); dv2.add(f"C{IT1}:C{IT2}")
 
 # --- capital projects
 R_CP = R_ITCAP + 2   # 34
-section(ws, R_CP, "Capital projects & equipment (cash only; outside the operating P&L)", 1 + NYR)
+section(ws, R_CP, "Capital projects & equipment (cash only; outside the operating P&L)", 2 + NYR)
 put(ws, f"A{R_CP+1}", "Project"); put(ws, f"B{R_CP+1}", "Spend month (0=even, 1=Jul)")
 for c in YC:
     put(ws, f"{c}{R_CP+1}", f"={c}${R_LBL}")
-hdr_row(ws, R_CP + 1, 1, 1 + NYR)
+hdr_row(ws, R_CP + 1, 1, 2 + NYR)
 ws.row_dimensions[R_CP + 1].height = 40
 CP1, CP2 = R_CP + 2, R_CP + 7
 for r in range(CP1, CP2 + 1):
@@ -392,11 +393,11 @@ for c in YC:
 
 # --- reserve funding
 R_RF = R_CPT + 2
-section(ws, R_RF, "Reserve funding (transfer from operating cash to reserves; cash-neutral overall)", 1 + NYR)
+section(ws, R_RF, "Reserve funding (transfer from operating cash to reserves; cash-neutral overall)", 2 + NYR)
 put(ws, f"A{R_RF+1}", "Transfer"); put(ws, f"B{R_RF+1}", "Month (0=even, 1=Jul)")
 for c in YC:
     put(ws, f"{c}{R_RF+1}", f"={c}${R_LBL}")
-hdr_row(ws, R_RF + 1, 1, 1 + NYR)
+hdr_row(ws, R_RF + 1, 1, 2 + NYR)
 ws.row_dimensions[R_RF + 1].height = 40
 RF1, RF2 = R_RF + 2, R_RF + 3
 for r, t in [(RF1, "Operating reserve funding"), (RF2, "Repair & replacement (R&R) reserve funding")]:
@@ -410,8 +411,8 @@ for c in YC:
 
 # --- opening balances
 R_OB = R_RFT + 2
-section(ws, R_OB, "Opening cash & reserve balances", 7)
-put(ws, f"A{R_OB+1}", "Balances below are as of the end of the month of  (enter the date)", f_bold)
+section(ws, R_OB, "Opening cash & reserve balances", 2 + NYR)
+put(ws, f"A{R_OB+1}", "Cash balances below are as of (month-end date)", f_bold)
 inp(ws, f"B{R_OB+1}", dt.date(2026, 6, 30), "m/d/yyyy")
 R_OBK = R_OB + 1                                     # months of the budget year already closed at the balance date
 put(ws, f"C{R_OBK}", f"=EOMONTH(B{R_OBK},0)", f_grey, "m/d/yyyy")
@@ -436,7 +437,7 @@ put(ws, f"A{R_OBR}", "Reserves & restricted (at the balance date)", f_bold)
 put(ws, f"D{R_OBR}", f'=SUMIF(B{OB1}:B{OB2},"N",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
 put(ws, f"A{R_OBE}", "Interest-earning balances (at the balance date)", f_bold)
 put(ws, f"D{R_OBE}", f'=SUMIF(C{OB1}:C{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
-put(ws, f"E{OB1}", "Balances seeded from the 1/31/26 figures in the old model - UPDATE (and set the date above).", f_sub)
+put(ws, f"E{OB1}", "Enter the latest bank and reserve balances and set the date above.", f_sub)
 # interest base row
 for i, c in enumerate(YC):
     if i == 0:
@@ -1667,7 +1668,7 @@ if OLDWB:
                         (list(range(CP1, CP2 + 1)), YC), ([RF1, RF2], YC)],
                  enr=dict(ret=f"B{R_RET}", new_rows=range(AS1, AS1 + 16), new_cols=SC[1:], rate_rows=range(RT1, RT1 + 16), rate_col="B",
                           hist_hdr=HR_H, hist_rows=range(HR1, HR1 + 15), hist_cols=[L(2 + c) for c in range(10)]),
-                 fd=dict(r1=D1, r2=DL, copy=["E", "F", FD_GRP], manual=FD_MAN), have_hist=bool(ENR_PATH))
+                 fd=dict(r1=D1, r2=DL, copy=["E", "F", FD_GRP] + ([FD_OVR] if SHIFT == 0 else []), manual=FD_MAN), have_hist=bool(ENR_PATH))
     for _l in _carry.apply(wb, OLDWB, _spec):
         print("carry:", _l)
 make_rollover(wsRO, dict(
@@ -1687,6 +1688,8 @@ make_rollover(wsRO, dict(
            "Cash Flow tab as budget-based estimates (shaded); the balance you enter is exact at that date and every later month rolls forward from it."]))
 wsRO["F1"] = _carry.LAYOUT
 wsRO["F1"].font = Font(name=FONT, size=8, color="BFBFBF")
+_polish.polish_summary(wsS)
+_polish.polish_inputs(wsI)
 skip_ro = ("Building fees drop", "tuition increases 5%", "corporate sponsors")
 dynamize(wb, skip_sheets=("QB Import", "Actuals Import", "Actuals Map", "Rollover"), skip_text=skip_ro)
 wb.save(OUT)

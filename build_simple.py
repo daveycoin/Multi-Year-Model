@@ -17,10 +17,11 @@ from openpyxl.formatting.rule import FormulaRule, CellIsRule
 from xl_common import *
 from dashboard import make_dashboard
 from xl_common import dynamize, stamp_expr, make_rollover
+import polish as _polish
 import driver_rules as dr
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-ACTUALS, ENR_PATH, ACTIVE, CARRY, FYE_ARG = {}, None, "Base", None, None
+ACTUALS, ENR_PATH, ACTIVE, CARRY, FYE_ARG, MATCH = {}, None, "Base", None, None, None
 _a, _i = sys.argv[3:], 0
 while _i < len(_a):
     if _a[_i] == "--actuals":
@@ -35,6 +36,8 @@ while _i < len(_a):
         ACTIVE = _a[_i + 1]; _i += 2
     elif _a[_i] == "--carry":
         CARRY = _a[_i + 1]; _i += 2
+    elif _a[_i] == "--match":
+        MATCH = _a[_i + 1]; _i += 2
     elif _a[_i] == "--first-year-end":
         FYE_ARG = dt.date.fromisoformat(_a[_i + 1]); _i += 2
     else:
@@ -228,7 +231,7 @@ for c in YC:
 # --- opening balances
 R_OB = R_RFT + 2
 section(ws, R_OB, "Opening cash & reserve balances", 8)
-put(ws, f"A{R_OB+1}", "Balances below are as of the end of the month of  (enter the date)", f_bold); inp(ws, f"B{R_OB+1}", dt.date(2026, 6, 30), "m/d/yyyy")
+put(ws, f"A{R_OB+1}", "Cash balances below are as of (month-end date)", f_bold); inp(ws, f"B{R_OB+1}", dt.date(2026, 6, 30), "m/d/yyyy")
 R_OBK = R_OB + 1
 put(ws, f"C{R_OBK}", f"=EOMONTH(B{R_OBK},0)", f_grey, "m/d/yyyy")
 put(ws, f"D{R_OBK}", f"=MAX(0,MIN({12*NYR},(YEAR(C{R_OBK})-YEAR($C$6))*12+MONTH(C{R_OBK})-MONTH($C$6)+1))", f_grey, "0")
@@ -248,7 +251,7 @@ R_OBA, R_OBR, R_OBE = OB2 + 1, OB2 + 2, OB2 + 3
 put(ws, f"A{R_OBA}", "Operating cash available (at the balance date)", f_bold); put(ws, f"D{R_OBA}", f'=SUMIF(B{OB1}:B{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot, border=top)
 put(ws, f"A{R_OBR}", "Reserves & restricted (at the balance date)", f_bold); put(ws, f"D{R_OBR}", f'=SUMIF(B{OB1}:B{OB2},"N",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
 put(ws, f"A{R_OBE}", "Interest-earning balances (at the balance date)", f_bold); put(ws, f"D{R_OBE}", f'=SUMIF(C{OB1}:C{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
-put(ws, f"E{OB1}", "Seeded from the 1/31/26 balances in the old model - UPDATE (and set the date above).", f_sub)
+put(ws, f"E{OB1}", "Enter the latest bank and reserve balances and set the date above.", f_sub)
 for i, c in enumerate(YC):
     if i:
         put(ws, f"{c}{R_INTBASE}", f"=$D${R_OBE}+SUM($C${R_RFT}:{YC[i-1]}{R_RFT})", fmt=NUM)
@@ -969,6 +972,11 @@ for i, t in enumerate(txt, start=1):
 for w in (wsR_, wsE, wsI):
     w.page_setup.orientation = "landscape"; w.page_setup.fitToWidth = 1; w.page_setup.fitToHeight = 0
     w.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+if MATCH:      # same assumptions as the detailed workbook
+    _srcwb = openpyxl.load_workbook(MATCH)
+    for _l in _carry.match_from_detailed(wb, _srcwb, dict(growth_rows=[R_TUIT, R_SAL, R_BEN, R_INFL, R_YLD], year_cols=YC, debt_end=R_DEBTEND, obk=R_OBK,
+                                                           ob1=OB1, ob2=OB2, ret=R_RET, e1=E1)):
+        print("match:", _l)
 if OLDWB:
     _spec = dict(s=SHIFT, year_cols=YC, tuit_row=R_TUIT,
                  skip=["C5", "C9"] + [f"C{AY1+k}" for k in range(5)],
@@ -996,6 +1004,7 @@ make_rollover(wsRO, dict(
            "scenario sheets as budget-based estimates (shaded); the balance you enter is exact at that date and every later month rolls forward from it."]))
 wsRO["F1"] = _carry.LAYOUT
 wsRO["F1"].font = Font(name=FONT, size=8, color="BFBFBF")
+_polish.polish_inputs(wsI)
 dynamize(wb, skip_sheets=("QB Data", "Account Map", "Rollover"))
 wb.save(OUT)
 print("saved", OUT, "| accounts mapped:", len(map_rows))

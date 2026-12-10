@@ -127,3 +127,41 @@ def apply(wb, old, spec):
             hit += 1
         log.append(f"Forecast Detail: methods, timing and manual amounts carried for {hit} accounts (new accounts keep the defaults); overrides cleared")
     return log
+
+
+def match_from_detailed(wb, src, lay):
+    """Keep the 15-driver workbook on the same assumptions as the detailed workbook `src` (loaded, formulas not needed):
+    scenario levers, growth assumptions, cash balances and date, tuition rates, retention and new students by grade."""
+    si, di = wb["Inputs"], src["Inputs"]
+    n = 0
+    def put(ws, co, v):
+        nonlocal n
+        ws[co].value = v; n += 1
+    for k in range(9):                                   # scenario levers: detailed rows 21-29 -> 15-driver rows 11-19
+        for c in "CDE":
+            put(si, f"{c}{11 + k}", di[f"{c}{21 + k}"].value)
+    put(si, "C20", di["C30"].value)                       # board days-cash target
+    for k, r in enumerate(lay["growth_rows"]):            # tuition, salary, benefits, inflation, yield
+        for c in lay["year_cols"][1:]:
+            v = di[f"{c}{9 + k}"].value
+            if v is not None:
+                put(si, f"{c}{r}", v)
+    put(si, f"C{lay['debt_end']}", di["C14"].value)
+    r0 = next(r for r in range(40, 100) if str(di[f"A{r}"].value or "").startswith("Cash balances below"))
+    put(si, f"B{lay['obk']}", di[f"B{r0}"].value)
+    names = {}
+    for r in range(r0 + 3, r0 + 12):
+        if di[f"A{r}"].value:
+            names[str(di[f"A{r}"].value)] = r
+    for r in range(lay["ob1"], lay["ob2"] + 1):
+        nm = str(si[f"A{r}"].value)
+        if nm in names:
+            put(si, f"D{r}", di[f"D{names[nm]}"].value)
+            put(si, f"B{r}", di[f"B{names[nm]}"].value); put(si, f"C{r}", di[f"C{names[nm]}"].value)
+    es, ed = wb["Enrollment"], src["Enrollment"]
+    put(es, f"B{lay['ret']}", ed["B46"].value)
+    for gi in range(16):
+        put(es, f"C{lay['e1'] + gi}", ed[f"B{29 + gi}"].value)                      # FY1 tuition rates
+        for j, c in enumerate("EFGHI"):
+            put(es, f"{c}{lay['e1'] + gi}", ed[f"{'CDEFG'[j]}{49 + gi}"].value)     # new students FY28-FY32
+    return [f"15-driver workbook matched to the detailed workbook: {n} input cells"]
