@@ -46,14 +46,6 @@ def make_dashboard(ws, src):
     put(ws, "N18", "Enrollment history: year ending", f_grey); put(ws, "N19", "Enrollment history: students", f_grey)
     for i, (x, y) in enumerate(zip(src["hist_x"], src["hist_y"])):
         put(ws, hc(18, i), "=" + x, f_grey, "0"); put(ws, hc(19, i), "=" + y, f_grey, "#,##0")
-    names = list(src["scen"])
-    blocks = [("Net revenue", "net", 21), ("Ending cash & reserves", "cash", 25), ("Enrollment", "enroll", 29), ("Lowest operating cash", "low", 33)]
-    for title, key, r0 in blocks:
-        put(ws, f"N{r0-1}", title + " by scenario", f_grey)
-        for j, nm in enumerate(names):
-            put(ws, f"N{r0+j}", nm, f_grey)
-            for i, e in enumerate(src["scen"][nm][key]):
-                put(ws, hc(r0 + j, i), "=" + e, f_grey, NUM)
 
     # ------------------------------------------------------------ title + alerts
     put(ws, "A1", f'=UPPER({src["school"]})&" - FINANCIAL DASHBOARD"', Font(name=FONT, size=16, bold=True, color=NAVY))
@@ -132,12 +124,12 @@ def make_dashboard(ws, src):
     for r, nm, col, dash in ((17, "Ending operating cash", NAVY, None), (10, "Lowest month-end operating cash", RED, "dash")):
         s = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=r), title=nm); style_series(s, col, dash); c3.series.append(s)
     c3.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3)); c3.y_axis.number_format = '$#,##0,"K"'
-    # 4 scenario comparison of net revenue
-    c4 = LineChart(); c4.title = "Net revenue by scenario"
-    cols = {"Base": NAVY, "Downside": RED, "Upside": GREEN}
-    for j, nm in enumerate(names):
-        s = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=21 + j), title=nm); style_series(s, cols.get(nm, GREY)); c4.series.append(s)
-    c4.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3)); c4.y_axis.number_format = '$#,##0,"K"'
+    # 4 net revenue by year
+    c4 = BarChart(); c4.type = "col"; c4.grouping = "clustered"; c4.title = "Net revenue (surplus / deficit)"
+    s4 = Series(Reference(ws, min_col=15, max_col=14 + n, min_row=8), title="Net revenue"); s4.graphicalProperties.solidFill = NAVY
+    s4.invertIfNegative = False
+    c4.series.append(s4)
+    c4.set_categories(Reference(ws, min_col=15, max_col=14 + n, min_row=3)); c4.y_axis.number_format = '$#,##0,"K"'; c4.gapWidth = 60
     for ch, anchor in ((c1, "A19"), (c2, "G19"), (c3, "A35"), (c4, "G35")):
         ch.width, ch.height = W, H
         ch.legend.position = "b"
@@ -162,25 +154,10 @@ def make_dashboard(ws, src):
             put(ws, f"{L(4+i)}{rr}", f"={hc(hrow, i)}", f_bold if bold else f_norm, fm, fill_tot if bold else None, border=top if bold else None)
     ws.conditional_formatting.add(f"D{r0+5}:{L(3+n)}{r0+5}", FormulaRule(formula=[f"D{r0+5}<0"], font=Font(name=FONT, bold=True, color=RED)))
     r1 = r0 + 9
-    put(ws, f"A{r1}", "SCENARIO COMPARISON", Font(name=FONT, size=9, bold=True, color=NAVY))
-    heads = ["Scenario", None, None, '=$P$3&" net"', f'=${LAST}$3&" net"', "Cumulative net", f'=${LAST}$3&" cash"', "Lowest op. cash", f'=${LAST}$3&" enrollment"']
-    for i, h in enumerate(heads):
-        if h is not None:
-            put(ws, f"{L(1+i)}{r1+1}", h)
-    hdr_row(ws, r1 + 1, 1, 9)
-    ws.row_dimensions[r1 + 1].height = 26
-    for j, nm in enumerate(names):
-        rr = r1 + 2 + j
-        put(ws, f"A{rr}", nm, f_bold)
-        put(ws, f"D{rr}", f"={hc(21+j, 1)}", fmt=NUM); put(ws, f"E{rr}", f"={hc(21+j, n-1)}", fmt=NUM)
-        put(ws, f"F{rr}", f"=SUM({hc(21+j,1)}:{hc(21+j,n-1)})", fmt=NUM)
-        put(ws, f"G{rr}", f"={hc(25+j, n-1)}", fmt=NUM); put(ws, f"H{rr}", f"=MIN({hc(33+j,0)}:{hc(33+j,n-1)})", fmt=NUM)
-        put(ws, f"I{rr}", f"={hc(29+j, n-1)}", fmt="#,##0")
-    ws.conditional_formatting.add(f"D{r1+2}:H{r1+1+len(names)}", FormulaRule(formula=[f"D{r1+2}<0"], font=Font(name=FONT, color=RED)))
     if src.get("sens"):
-        put(ws, f"A{r1+2+len(names)}", "=" + src["sens"], Font(name=FONT, size=8, bold=True, color=NAVY))
-    put(ws, f"A{r1+3+len(names)}", src.get("foot", ""), Font(name=FONT, size=8, italic=True, color="595959"))
-    last = r1 + 3 + len(names)
+        put(ws, f"A{r1}", "=" + src["sens"], Font(name=FONT, size=8, bold=True, color=NAVY))
+    put(ws, f"A{r1+1}", src.get("foot", ""), Font(name=FONT, size=8, italic=True, color="595959"))
+    last = r1 + 1
     ws.print_area = f"A1:L{last}"
     ws.page_setup.orientation = "portrait"; ws.page_setup.fitToWidth = 1; ws.page_setup.fitToHeight = 1
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)

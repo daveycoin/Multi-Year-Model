@@ -16,10 +16,11 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.formatting.rule import FormulaRule, CellIsRule
 from xl_common import *
 from dashboard import make_dashboard
+from xl_common import dynamize, stamp_expr, make_rollover
 import driver_rules as dr
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-ACTUALS, ENR_PATH, ACTIVE = {}, None, "Base"
+ACTUALS, ENR_PATH, ACTIVE, CARRY, FYE_ARG = {}, None, "Base", None, None
 _a, _i = sys.argv[3:], 0
 while _i < len(_a):
     if _a[_i] == "--actuals":
@@ -32,9 +33,23 @@ while _i < len(_a):
         ENR_PATH = _a[_i + 1]; _i += 2
     elif _a[_i] == "--scenario":
         ACTIVE = _a[_i + 1]; _i += 2
+    elif _a[_i] == "--carry":
+        CARRY = _a[_i + 1]; _i += 2
+    elif _a[_i] == "--first-year-end":
+        FYE_ARG = dt.date.fromisoformat(_a[_i + 1]); _i += 2
     else:
         _i += 1
 
+import carry as _carry
+FYE = dt.date(2027, 6, 30)
+OLDWB, SHIFT = None, 0
+if CARRY:
+    OLDWB = _carry.load_old(CARRY)
+    _o = OLDWB["Inputs"]["C5"].value
+    FYE = dt.date(_o.year, _o.month, _o.day)
+FYE = FYE_ARG or _carry.detect_fy_end(SRC, FYE)
+if OLDWB:
+    SHIFT = max(0, FYE.year - OLDWB["Inputs"]["C5"].value.year)
 YC = ["C", "D", "E", "F", "G", "H"]   # Inputs year columns: FY27 (approved budget) + FY28..FY32 forecast
 SCOL = ["B", "C", "D", "E", "F", "G"] # scenario-sheet year columns
 NY = 5                                 # forecast years
@@ -66,6 +81,7 @@ wsR_ = wb.create_sheet("Drivers")
 wsS = {nm: wb.create_sheet(nm) for nm in SCEN}
 wsQ = wb.create_sheet("QB Data")
 wsM = wb.create_sheet("Account Map")
+wsRO = wb.create_sheet("Rollover")
 wsH = wb.create_sheet("Read Me")
 for w in wb:
     w.sheet_view.showGridLines = False
@@ -83,7 +99,7 @@ put(ws, "A4", "Fiscal year"); hdr_row(ws, 4, 1, 8)
 put(ws, "A5", "Fiscal year ending"); put(ws, "A6", "Fiscal year starting")
 for i, c in enumerate(YC):
     if i == 0:
-        inp(ws, f"{c}5", dt.date(2027, 6, 30), "m/d/yyyy")
+        inp(ws, f"{c}5", FYE, "m/d/yyyy")
     else:
         put(ws, f"{c}5", f"=EOMONTH({YC[i-1]}5,12)", fmt="m/d/yyyy")
     put(ws, f"{c}4", f'="FY"&TEXT({c}5,"yy")', f_hdr, fill=fill_hdr, al=Alignment(horizontal="center"))
@@ -212,7 +228,11 @@ for c in YC:
 # --- opening balances
 R_OB = R_RFT + 2
 section(ws, R_OB, "Opening cash & reserve balances", 8)
-put(ws, f"A{R_OB+1}", "Enter balances as of (day before the first fiscal month)"); put(ws, f"B{R_OB+1}", "=C6-1", f_bold, "m/d/yyyy")
+put(ws, f"A{R_OB+1}", "Balances below are as of the end of the month of  (enter the date)", f_bold); inp(ws, f"B{R_OB+1}", dt.date(2026, 6, 30), "m/d/yyyy")
+R_OBK = R_OB + 1
+put(ws, f"C{R_OBK}", f"=EOMONTH(B{R_OBK},0)", f_grey, "m/d/yyyy")
+put(ws, f"D{R_OBK}", f"=MAX(0,MIN({12*NYR},(YEAR(C{R_OBK})-YEAR($C$6))*12+MONTH(C{R_OBK})-MONTH($C$6)+1))", f_grey, "0")
+put(ws, f"E{R_OBK}", '="<- balance month-end, and fiscal months of "&$C$4&" on or before it. The cash flow is anchored here: earlier months are budget-based estimates."', f_sub)
 for i, t in enumerate(["Account", "Available for operations? (Y/N)", "Earns interest? (Y/N)", "Balance"]):
     put(ws, f"{L(i+1)}{R_OB+2}", t)
 hdr_row(ws, R_OB + 2, 1, 4); ws.row_dimensions[R_OB + 2].height = 40
@@ -225,10 +245,10 @@ for i, (n, a, e, b) in enumerate(acc):
 OB2 = OB1 + len(acc) - 1
 dvy.add(f"B{OB1}:C{OB2}")
 R_OBA, R_OBR, R_OBE = OB2 + 1, OB2 + 2, OB2 + 3
-put(ws, f"A{R_OBA}", "Operating cash available (opening)", f_bold); put(ws, f"D{R_OBA}", f'=SUMIF(B{OB1}:B{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot, border=top)
-put(ws, f"A{R_OBR}", "Reserves & restricted (opening)", f_bold); put(ws, f"D{R_OBR}", f'=SUMIF(B{OB1}:B{OB2},"N",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
-put(ws, f"A{R_OBE}", "Interest-earning balances (opening)", f_bold); put(ws, f"D{R_OBE}", f'=SUMIF(C{OB1}:C{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
-put(ws, f"E{OB1}", "Seeded from the 1/31/26 balances in the old model - UPDATE.", f_sub)
+put(ws, f"A{R_OBA}", "Operating cash available (at the balance date)", f_bold); put(ws, f"D{R_OBA}", f'=SUMIF(B{OB1}:B{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot, border=top)
+put(ws, f"A{R_OBR}", "Reserves & restricted (at the balance date)", f_bold); put(ws, f"D{R_OBR}", f'=SUMIF(B{OB1}:B{OB2},"N",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
+put(ws, f"A{R_OBE}", "Interest-earning balances (at the balance date)", f_bold); put(ws, f"D{R_OBE}", f'=SUMIF(C{OB1}:C{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
+put(ws, f"E{OB1}", "Seeded from the 1/31/26 balances in the old model - UPDATE (and set the date above).", f_sub)
 for i, c in enumerate(YC):
     if i:
         put(ws, f"{c}{R_INTBASE}", f"=$D${R_OBE}+SUM($C${R_RFT}:{YC[i-1]}{R_RFT})", fmt=NUM)
@@ -699,13 +719,17 @@ def build_scen(name):
     for c in CF:
         ws[f"{c}{r_d}"].number_format = DATE; ws[f"{c}{r_d}"].alignment = Alignment(horizontal="right")
     R = dict(rt=r_fl + 2, rj=r_fl + 3, re=r_fl + 4, rtot=r_fl + 5, dis=r_fl + 6, opn=r_fl + 7, cap=r_fl + 9, trn=r_fl + 10,
-             ob=r_fl + 12, onet=r_fl + 13, otr=r_fl + 14, oe=r_fl + 15, rb=r_fl + 17, rin=r_fl + 18, re_=r_fl + 19, tot=r_fl + 21, flag=r_fl + 22)
+             ob=r_fl + 12, onet=r_fl + 13, otr=r_fl + 14, oe=r_fl + 15, rb=r_fl + 17, rin=r_fl + 18, re_=r_fl + 19, tot=r_fl + 21, flag=r_fl + 22, omin=r_fl + 23)
+    r_pre = r_fl + 1
+    KREF = f"Inputs!$D${R_OBK}"
+    IDX = f"(($B${r_fy}:${CF[-1]}${r_fy}-1)*12+$B${r_fm}:${CF[-1]}${r_fm})"
+    put(ws, f"A{r_pre}", "1 = month is on or before the cash balance date (budget-based estimate)", Font(name=FONT, size=8, color="808080"))
     labs = {"rt": "Receipts: tuition plan", "rj": "Receipts: July lump (fees, giving)", "re": "Receipts: other income & interest", "rtot": "Total receipts",
             "dis": "Disbursements (all expenses)", "opn": "NET OPERATING CASH FLOW", "cap": "Capital projects & capital initiatives", "trn": "Transfers to reserves",
             "ob": "Operating cash - beginning", "onet": "  Net operating cash flow", "otr": "  Capital & reserve transfers", "oe": "Operating cash - ending",
-            "rb": "Reserves & restricted - beginning", "rin": "  Transfers in", "re_": "Reserves & restricted - ending", "tot": "TOTAL CASH & RESERVES - ending", "flag": "Operating cash below zero?"}
+            "rb": "Reserves & restricted - beginning", "rin": "  Transfers in", "re_": "Reserves & restricted - ending", "tot": "TOTAL CASH & RESERVES - ending", "flag": "Operating cash below zero?", "omin": "Operating cash - ending, months after the balance date only"}
     for k, t in labs.items():
-        put(ws, f"A{R[k]}", t, f_bold if k in ("opn", "oe", "re_", "tot", "rtot") else (f_sub if k == "flag" else f_norm))
+        put(ws, f"A{R[k]}", t, f_bold if k in ("opn", "oe", "re_", "tot", "rtot") else (f_sub if k in ("flag", "omin") else f_norm))
     def prof_f(c, rowkey, prow, has_prior):
         base = f"INDEX($B${s[rowkey]}:$H${s[rowkey]},{c}${r_fy})*INDEX(Inputs!$B${prow}:$O${prow},{c}${r_fm}+2)"
         if not has_prior:
@@ -727,15 +751,18 @@ def build_scen(name):
         put(ws, f"{c}{R['cap']}", f"=-({cap_i}+{cap_p})", fmt=NUM)
         trf = "+".join(f"INDEX(Inputs!$C${rr}:$H${rr},{c}${r_fy})*((Inputs!$B${rr}={c}${r_fm})+(Inputs!$B${rr}=0)/12)" for rr in (RF1, RF2))
         put(ws, f"{c}{R['trn']}", f"=-({trf})", fmt=NUM)
-        put(ws, f"{c}{R['ob']}", f"=Inputs!$D${R_OBA}" if i == 0 else f"={prev}{R['oe']}", fmt=NUM)
+        put(ws, f"{c}{R['ob']}", (f"=Inputs!$D${R_OBA}-SUMPRODUCT(({IDX}<={KREF})*($B${R['onet']}:${CF[-1]}${R['onet']}+$B${R['otr']}:${CF[-1]}${R['otr']}))") if i == 0 else f"={prev}{R['oe']}", fmt=NUM)
+        put(ws, f"{c}{r_pre}", f"=IF(({c}${r_fy}-1)*12+{c}${r_fm}<={KREF},1,0)", Font(name=FONT, size=8, color="808080"), "0")
+        put(ws, f"{c}{R['omin']}", f'=IF({c}${r_pre}=1,"",{c}{R["oe"]})', f_sub, NUM)
         put(ws, f"{c}{R['onet']}", f"={c}{R['opn']}", fmt=NUM)
         put(ws, f"{c}{R['otr']}", f"={c}{R['cap']}+{c}{R['trn']}", fmt=NUM)
         put(ws, f"{c}{R['oe']}", f"={c}{R['ob']}+{c}{R['onet']}+{c}{R['otr']}", f_bold, NUM, fill_tot, border=top)
-        put(ws, f"{c}{R['rb']}", f"=Inputs!$D${R_OBR}" if i == 0 else f"={prev}{R['re_']}", fmt=NUM)
+        put(ws, f"{c}{R['rb']}", (f"=Inputs!$D${R_OBR}-SUMPRODUCT(({IDX}<={KREF})*($B${R['rin']}:${CF[-1]}${R['rin']}))") if i == 0 else f"={prev}{R['re_']}", fmt=NUM)
         put(ws, f"{c}{R['rin']}", f"=-{c}{R['trn']}", fmt=NUM)
         put(ws, f"{c}{R['re_']}", f"={c}{R['rb']}+{c}{R['rin']}", f_bold, NUM, fill_tot, border=top)
         put(ws, f"{c}{R['tot']}", f"={c}{R['oe']}+{c}{R['re_']}", f_bold, NUM, fill_tot, border=topbot)
         put(ws, f"{c}{R['flag']}", f'=IF({c}{R["oe"]}<0,"SHORTFALL","")', Font(name=FONT, size=9, bold=True, color="C00000"))
+    ws.conditional_formatting.add(f"B{r_fl+2}:{CF[-1]}{R['omin']}", FormulaRule(formula=[f"B${r_pre}=1"], fill=PatternFill("solid", bgColor="DDEBF7")))
     ws.conditional_formatting.add(f"B{R['oe']}:{CF[-1]}{R['oe']}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
     # ---- annual cash summary (rows after the metrics)
     A0 = R["flag"] + 3
@@ -749,7 +776,7 @@ def build_scen(name):
               b1=A0 + 14, b2=A0 + 15, b3=A0 + 16, b4=A0 + 17, s1=A0 + 19, s2=A0 + 20, s3=A0 + 21)
     alab = {"beg": "Operating cash - beginning of year", "rec": "Cash receipts", "dis": "Operating disbursements", "noc": "Net operating cash flow",
             "cap": "Capital projects & initiatives", "trn": "Transfers to reserves", "oe": "Operating cash - end of year", "res": "Reserves & restricted - end of year",
-            "tot": "Total cash & reserves - end of year", "low": "Lowest month-end operating cash", "lowm": "  Month of low point", "days": "Days cash on hand",
+            "tot": "Total cash & reserves - end of year", "low": "Lowest month-end operating cash (months after the balance date)", "lowm": "  Month of low point", "days": "Days cash on hand",
             "b1": "Bridge: net revenue (P&L)", "b2": "Cash timing (prepaid tuition & fees)", "b3": "Net operating cash flow", "b4": "Check (should be 0)"}
     for k, t in alab.items():
         put(ws, f"A{AS[k]}", t, f_bold if k in ("noc", "oe", "tot") else (f_sub if k == "b4" else f_norm))
@@ -761,8 +788,8 @@ def build_scen(name):
         put(ws, f"{c}{AS['oe']}", f"=INDEX({rng('oe')},{c}${A0}*12)", f_bold, NUM, fill_tot, border=top)
         put(ws, f"{c}{AS['res']}", f"=INDEX({rng('re_')},{c}${A0}*12)", fmt=NUM)
         put(ws, f"{c}{AS['tot']}", f"={c}{AS['oe']}+{c}{AS['res']}", f_bold, NUM, fill_tot, border=topbot)
-        put(ws, f"{c}{AS['low']}", f"=MIN({sl('oe', c)})", fmt=NUM)
-        put(ws, f"{c}{AS['lowm']}", f"=INDEX($B${r_d}:${CF[-1]}${r_d},({c}${A0}-1)*12+MATCH({c}{AS['low']},{sl('oe', c)},0))", fmt=DATE, al=Alignment(horizontal="right"))
+        put(ws, f"{c}{AS['low']}", f'=IF(COUNT({sl("omin", c)})=0,"",MIN({sl("omin", c)}))', fmt=NUM)
+        put(ws, f"{c}{AS['lowm']}", f'=IF({c}{AS["low"]}="","",INDEX($B${r_d}:${CF[-1]}${r_d},({c}${A0}-1)*12+MATCH({c}{AS["low"]},{sl("omin", c)},0)))', fmt=DATE, al=Alignment(horizontal="right"))
         put(ws, f"{c}{AS['days']}", f"=IF({c}{s['exp']}=0,0,{c}{AS['tot']}/({c}{s['exp']}/365))", fmt="0")
         put(ws, f"{c}{AS['b1']}", f"={c}{s['net']}", fmt=NUM)
         put(ws, f"{c}{AS['b2']}", f"={c}{AS['rec']}-{c}{s['rev']}", fmt=NUM)
@@ -789,7 +816,7 @@ for rr, lab, f in chk:
 put(wsI, f"C{R_PTAX}", f"=IF(Drivers!H{D['sal1']}+Drivers!H{D['sal2']}=0,0,Drivers!H{D['tax']}/(Drivers!H{D['sal1']}+Drivers!H{D['sal2']}))", fmt=PCT)
 for i in range(1, NYR):
     put(wsI, f"{YC[i]}{R_PTAX}", f"=C{R_PTAX}", fmt=PCT)
-put(wsR_, "C38", '=IF(AND(ABS(C34)<1,C35=0,C36=0,C37=0),"OK","CHECK - see rows 34-37 on the Drivers tab")', f_bold)
+put(wsR_, "C38", '=IF(AND(ABS(C34)<1,C35=0,C36=0,C37=0,Rollover!$C$3=0),"OK","CHECK - see rows 34-37 on this tab and the Rollover tab")', f_bold)
 wsR_.conditional_formatting.add("C38", FormulaRule(formula=['C38="OK"'], font=Font(name=FONT, bold=True, color="00803C")))
 wsR_.conditional_formatting.add("C38", FormulaRule(formula=['LEFT(C38,5)="CHECK"'], font=Font(name=FONT, bold=True, color="C00000")))
 
@@ -920,7 +947,8 @@ txt = ["15-DRIVER FORECAST MODEL - READ ME", "",
        "  Drivers       History (up to five prior years) and the FY27 budget for each driver, built from the QuickBooks exports; model checks.",
        "  Base / Downside / Upside   FY27 budget, five forecast years (FY28-FY32) and 72-month cash flow for each scenario. Identical formulas; only the scenario levers differ.",
        "  QB Data       Paste QuickBooks exports here (budget + up to five prior years). Account Map assigns each account to a driver.",
-       "  Account Map   One row per QuickBooks account: the driver it belongs to and a sign flip where needed. Accounts not on the map are flagged and added to the nearest 'other' driver.", "",
+       "  Account Map   One row per QuickBooks account: the driver it belongs to and a sign flip where needed. Accounts not on the map are flagged and added to the nearest 'other' driver.",
+       "  Rollover      Live checks that the pasted budget, actuals, enrollment history and cash-balance date match the fiscal year on Inputs, plus the roll-forward steps (and the --carry tool).", "",
        "UPDATING",
        "  1. Paste the new budget export at QB Data A1 and set the first fiscal year-end on Inputs.  2. Paste prior-year actuals into the actuals slots and enter their years on Inputs.",
        "  3. Check Drivers!C38 (model check) and map any new accounts.  4. Review assumptions on Inputs, then the Dashboard.", "",
@@ -941,5 +969,33 @@ for i, t in enumerate(txt, start=1):
 for w in (wsR_, wsE, wsI):
     w.page_setup.orientation = "landscape"; w.page_setup.fitToWidth = 1; w.page_setup.fitToHeight = 0
     w.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+if OLDWB:
+    _spec = dict(s=SHIFT, year_cols=YC, tuit_row=R_TUIT,
+                 skip=["C5", "C9"] + [f"C{AY1+k}" for k in range(5)],
+                 shift=[(list(range(R_TUIT, R_OTH + 1)), YC), (list(range(IT1, IT2 + 1)), [L(5 + j) for j in range(NYR)]),
+                        (list(range(IT1, IT2 + 1)), [L(5 + NYR + j) for j in range(NYR)]), (list(range(CP1, CP2 + 1)), YC), ([RF1, RF2], YC)],
+                 enr=dict(ret=f"B{R_RET}", new_rows=range(E1, E1 + 16), new_cols=["E", "F", "G", "H", "I"], rate_rows=range(E1, E1 + 16), rate_col="C",
+                          hist_hdr=HR_H, hist_rows=range(HR1, HR1 + 15), hist_cols=HC),
+                 fd=None, have_hist=bool(ENR_PATH))
+    for _l in _carry.apply(wb, OLDWB, _spec):
+        print("carry:", _l)
+make_rollover(wsRO, dict(
+    fy_end="YEAR(Inputs!$C$5)", fy_end_date="Inputs!$C$5", fy_start="Inputs!$C$6", bal_date=f"Inputs!$B${R_OBK}",
+    budget_stamp=stamp_expr("QB Data", slot_L[0]),
+    slots=[(f"Inputs!$C${AY1+k}", stamp_expr("QB Data", slot_L[k + 1])) for k in range(5)],
+    enr_latest=f"Enrollment!$K${HR_YR}",
+    steps=["ROLLING TO THE NEXT BUDGET YEAR (when the new budget is approved):",
+           "  1. Easiest: regenerate with the roll-forward tool (keeps your assumptions, shifts every by-year input one year left):",
+           "       python3 build_simple.py <new budget export> <new workbook> --carry <this workbook> --actuals <year>=<file> ... --enrollment <history file>",
+           "  2. Or by hand: Inputs C5 = new first fiscal year-end; paste the new budget at QB Data A1; paste the year just ended into the newest actuals slot (set its year);",
+           "       add the new year to the Enrollment history (shift the columns left, enter the new latest column); update the cash balances and their date.",
+           "  3. By-year inputs do NOT move on their own. Shift them left one column (the old second year becomes the first): driver assumptions, strategic initiatives,",
+           "       capital projects, reserve funding, new students by grade, tuition rates by grade (enter the approved rates).",
+           "  4. Every check above should read OK and Drivers C38 should read OK.", "",
+           "DURING THE YEAR: enter the latest bank/reserve balances and their month-end date on Inputs (Opening cash & reserve balances). Months up to that date stay on the",
+           "scenario sheets as budget-based estimates (shaded); the balance you enter is exact at that date and every later month rolls forward from it."]))
+wsRO["F1"] = _carry.LAYOUT
+wsRO["F1"].font = Font(name=FONT, size=8, color="BFBFBF")
+dynamize(wb, skip_sheets=("QB Data", "Account Map", "Rollover"))
 wb.save(OUT)
 print("saved", OUT, "| accounts mapped:", len(map_rows))

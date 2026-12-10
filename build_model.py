@@ -11,10 +11,11 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
 import json
 from dashboard import make_dashboard
+from xl_common import dynamize, stamp_expr, make_rollover
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 ACTUALS, ENR_PATH = {}, None      # optional: --actuals 2024=file ... --enrollment history.xlsx
-ACTIVE_SCEN, SNAP_PATH = "Base", None   # optional: --scenario Downside --snapshots snapshots.json
+ACTIVE_SCEN, SNAP_PATH, CARRY, FYE_ARG = "Base", None, None, None   # optional: --scenario Downside --snapshots snapshots.json
 _a, _i = sys.argv[3:], 0
 while _i < len(_a):
     if _a[_i] == "--actuals":
@@ -32,8 +33,25 @@ while _i < len(_a):
     elif _a[_i] == "--snapshots":
         SNAP_PATH = _a[_i + 1]
         _i += 2
+    elif _a[_i] == "--carry":
+        CARRY = _a[_i + 1]
+        _i += 2
+    elif _a[_i] == "--first-year-end":
+        FYE_ARG = dt.date.fromisoformat(_a[_i + 1])
+        _i += 2
     else:
         _i += 1
+import carry as _carry
+# first fiscal year-end: --first-year-end, else the budget export's report period, else the old workbook's date, else 6/30/2027
+FYE = dt.date(2027, 6, 30)
+OLDWB, SHIFT = None, 0
+if CARRY:
+    OLDWB = _carry.load_old(CARRY)
+    _o = OLDWB["Inputs"]["C5"].value
+    FYE = dt.date(_o.year, _o.month, _o.day)
+FYE = FYE_ARG or _carry.detect_fy_end(SRC, FYE)
+if OLDWB:
+    SHIFT = max(0, FYE.year - OLDWB["Inputs"]["C5"].value.year)
 NY = 5  # forecast years (FY28-FY32)
 NYR = NY + 1  # year columns: the approved current budget (FY27) + the forecast years
 SW = 17  # columns per actuals slot on Actuals Import
@@ -174,6 +192,7 @@ wsSc = wb.create_sheet("Scenarios")
 wsQ = wb.create_sheet("QB Import")
 wsA = wb.create_sheet("Actuals Import")
 wsM = wb.create_sheet("Actuals Map")
+wsRO = wb.create_sheet("Rollover")
 wsR = wb.create_sheet("Read Me")
 for ws in wb:
     ws.sheet_view.showGridLines = False
@@ -237,7 +256,7 @@ put(ws, f"A{R_END}", "Fiscal year ending")
 put(ws, f"A{R_START}", "Fiscal year starting")
 for i, c in enumerate(YC):
     if i == 0:
-        inp(ws, f"{c}{R_END}", dt.date(2027, 6, 30), "m/d/yyyy")
+        inp(ws, f"{c}{R_END}", FYE, "m/d/yyyy")
     else:
         put(ws, f"{c}{R_END}", f"=EOMONTH({YC[i-1]}{R_END},12)", fmt="m/d/yyyy")
     put(ws, f"{c}{R_LBL}", f'="FY"&TEXT({c}{R_END},"yy")', f_hdr, fill=fill_hdr, al=Alignment(horizontal="center"))
@@ -392,8 +411,12 @@ for c in YC:
 # --- opening balances
 R_OB = R_RFT + 2
 section(ws, R_OB, "Opening cash & reserve balances", 7)
-put(ws, f"A{R_OB+1}", "Enter balances as of (day before the first fiscal month)")
-put(ws, f"B{R_OB+1}", f"=C{R_START}-1", f_bold, "m/d/yyyy")
+put(ws, f"A{R_OB+1}", "Balances below are as of the end of the month of  (enter the date)", f_bold)
+inp(ws, f"B{R_OB+1}", dt.date(2026, 6, 30), "m/d/yyyy")
+R_OBK = R_OB + 1                                     # months of the budget year already closed at the balance date
+put(ws, f"C{R_OBK}", f"=EOMONTH(B{R_OBK},0)", f_grey, "m/d/yyyy")
+put(ws, f"D{R_OBK}", f"=MAX(0,MIN({12*NYR},(YEAR(C{R_OBK})-YEAR($C${R_START}))*12+MONTH(C{R_OBK})-MONTH($C${R_START})+1))", f_grey, "0")
+put(ws, f"E{R_OBK}", f'="<- balance month-end, and fiscal months of "&$C${R_LBL}&" on or before it. The cash flow is anchored here: earlier months are budget-based estimates."', f_sub)
 for i, t in enumerate(["Account", "Available for operations? (Y/N)", "Earns interest? (Y/N)", "Balance"]):
     put(ws, f"{L(i+1)}{R_OB+2}", t)
 hdr_row(ws, R_OB + 2, 1, 4)
@@ -407,13 +430,13 @@ for i, (n, a, e, b) in enumerate(acc):
 OB2 = OB1 + len(acc) - 1
 dv2.add(f"B{OB1}:C{OB2}")
 R_OBA, R_OBR, R_OBE = OB2 + 1, OB2 + 2, OB2 + 3
-put(ws, f"A{R_OBA}", "Operating cash available (opening)", f_bold)
+put(ws, f"A{R_OBA}", "Operating cash available (at the balance date)", f_bold)
 put(ws, f"D{R_OBA}", f'=SUMIF(B{OB1}:B{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot, border=top)
-put(ws, f"A{R_OBR}", "Reserves & restricted (opening)", f_bold)
+put(ws, f"A{R_OBR}", "Reserves & restricted (at the balance date)", f_bold)
 put(ws, f"D{R_OBR}", f'=SUMIF(B{OB1}:B{OB2},"N",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
-put(ws, f"A{R_OBE}", "Interest-earning balances (opening)", f_bold)
+put(ws, f"A{R_OBE}", "Interest-earning balances (at the balance date)", f_bold)
 put(ws, f"D{R_OBE}", f'=SUMIF(C{OB1}:C{OB2},"Y",D{OB1}:D{OB2})', f_bold, NUM, fill_tot)
-put(ws, f"E{OB1}", "Balances seeded from the 1/31/26 figures in the old model - UPDATE.", f_sub)
+put(ws, f"E{OB1}", "Balances seeded from the 1/31/26 figures in the old model - UPDATE (and set the date above).", f_sub)
 # interest base row
 for i, c in enumerate(YC):
     if i == 0:
@@ -842,6 +865,11 @@ R_TRN = 26
 R_OBEG, R_ONET, R_OTRF, R_OEND = 28, 29, 30, 31
 R_RBEG, R_RIN, R_REND = 33, 34, 35
 R_TOTC, R_FLAG = 37, 38
+R_PRE, R_OMIN = 6, 40                # row 6: 1 = month is on/before the balance date; row 40: ending cash for months after it
+KREF = f"Inputs!$D${R_OBK}"
+IDX = f"(($B${R_FY}:${CF[-1]}${R_FY}-1)*12+$B${R_FM}:${CF[-1]}${R_FM})"
+put(ws, f"A{R_PRE}", "1 = month is on or before the cash balance date (budget-based estimate)", Font(name=FONT, size=8, color="808080"))
+put(ws, f"A{R_OMIN}", "Operating cash - ending, months after the balance date only (used for the lowest-cash tests)", f_sub)
 for i, c in enumerate(CF):
     fyi, fm = i // 12 + 1, i % 12 + 1
     put(ws, f"{c}{R_D}", f"=EOMONTH(Inputs!$C${R_START},0)" if i == 0 else f"=EOMONTH({CF[i-1]}{R_D},1)", f_bold, DATE)
@@ -890,17 +918,26 @@ for i, c in enumerate(CF):
     put(ws, f"{c}{R_CAP}", f"=-({cap_init}+{cap_proj})", fmt=NUM)
     trf = "+".join(f"INDEX(Inputs!$C${r}:$H${r},{c}${R_FY})*((Inputs!$B${r}={c}${R_FM})+(Inputs!$B${r}=0)/12)" for r in (RF1, RF2))
     put(ws, f"{c}{R_TRN}", f"=-({trf})", fmt=NUM)
-    put(ws, f"{c}{R_OBEG}", f"=Inputs!$D${R_OBA}" if i == 0 else f"={prev}{R_OEND}", fmt=NUM)
+    if i == 0:   # opening balance implied by the balance entered at the balance date, less the estimated flows up to it
+        put(ws, f"{c}{R_OBEG}", f"=Inputs!$D${R_OBA}-SUMPRODUCT(({IDX}<={KREF})*($B${R_ONET}:${CF[-1]}${R_ONET}+$B${R_OTRF}:${CF[-1]}${R_OTRF}))", fmt=NUM)
+    else:
+        put(ws, f"{c}{R_OBEG}", f"={prev}{R_OEND}", fmt=NUM)
+    put(ws, f"{c}{R_PRE}", f"=IF(({c}${R_FY}-1)*12+{c}${R_FM}<={KREF},1,0)", Font(name=FONT, size=8, color="808080"), "0")
+    put(ws, f"{c}{R_OMIN}", f'=IF({c}${R_PRE}=1,"",{c}{R_OEND})', f_sub, NUM)
     put(ws, f"{c}{R_ONET}", f"={c}{R_OPN}", fmt=NUM)
     put(ws, f"{c}{R_OTRF}", f"={c}{R_CAP}+{c}{R_TRN}", fmt=NUM)
     put(ws, f"{c}{R_OEND}", f"={c}{R_OBEG}+{c}{R_ONET}+{c}{R_OTRF}", f_bold, NUM, fill_tot, border=top)
-    put(ws, f"{c}{R_RBEG}", f"=Inputs!$D${R_OBR}" if i == 0 else f"={prev}{R_REND}", fmt=NUM)
+    if i == 0:
+        put(ws, f"{c}{R_RBEG}", f"=Inputs!$D${R_OBR}-SUMPRODUCT(({IDX}<={KREF})*($B${R_RIN}:${CF[-1]}${R_RIN}))", fmt=NUM)
+    else:
+        put(ws, f"{c}{R_RBEG}", f"={prev}{R_REND}", fmt=NUM)
     put(ws, f"{c}{R_RIN}", f"=-{c}{R_TRN}", fmt=NUM)
     put(ws, f"{c}{R_REND}", f"={c}{R_RBEG}+{c}{R_RIN}", f_bold, NUM, fill_tot, border=top)
     put(ws, f"{c}{R_TOTC}", f"={c}{R_OEND}+{c}{R_REND}", f_bold, NUM, fill_tot, border=topbot)
     put(ws, f"{c}{R_FLAG}", f'=IF({c}{R_OEND}<0,"SHORTFALL","")', Font(name=FONT, size=9, bold=True, color="C00000"))
 ws.conditional_formatting.add(f"B{R_OEND}:{CF[-1]}{R_OEND}", CellIsRule(operator="lessThan", formula=["0"], font=Font(name=FONT, bold=True, color="C00000")))
-ws.freeze_panes = "B6"
+ws.conditional_formatting.add(f"B{R_RECH}:{CF[-1]}{R_FLAG}", FormulaRule(formula=[f"B${R_PRE}=1"], fill=PatternFill("solid", bgColor="DDEBF7")))
+ws.freeze_panes = "B7"
 
 # ================================================================= CF SUMMARY
 ws = wsCS
@@ -915,7 +952,7 @@ hdr_row(ws, CS_H, 1, 1 + NYR)
 labels = {S_BEG: "Operating cash - beginning of year", S_REC: "Cash receipts", S_DIS: "Operating disbursements (incl. strategic plan)",
           S_NET: "Net operating cash flow", S_CAP: "Capital projects & capital initiatives", S_TRF: "Transfers to reserves",
           S_END: "Operating cash - end of year", S_RES: "Reserves & restricted - end of year", S_TOT: "Total cash & reserves - end of year",
-          S_LOW: "Lowest month-end operating cash", S_LOWM: "  Month of low point", S_DAYS: "Days cash on hand (total cash / daily expenses)"}
+          S_LOW: "Lowest month-end operating cash (months after the balance date)", S_LOWM: "  Month of low point", S_DAYS: "Days cash on hand (total cash / daily expenses)"}
 for r, t in labels.items():
     put(ws, f"A{r}", t, f_bold if r in (S_NET, S_END, S_TOT) else f_norm)
 CFR = lambda row: f"'Cash Flow'!$B${row}:${CF[-1]}${row}"
@@ -934,8 +971,8 @@ for i, c in enumerate(SC):
     put(ws, f"{c}{S_END}", f"=INDEX({CFR(R_OEND)},{c}$2*12)", f_bold, NUM, fill_tot, border=top)
     put(ws, f"{c}{S_RES}", f"=INDEX({CFR(R_REND)},{c}$2*12)", fmt=NUM)
     put(ws, f"{c}{S_TOT}", f"={c}{S_END}+{c}{S_RES}", f_bold, NUM, fill_tot, border=topbot)
-    put(ws, f"{c}{S_LOW}", f"=MIN({yr_slice(R_OEND, c)})", fmt=NUM)
-    put(ws, f"{c}{S_LOWM}", f"=INDEX({CFR(R_D)},({c}$2-1)*12+MATCH({c}{S_LOW},{yr_slice(R_OEND, c)},0))", fmt=DATE, al=Alignment(horizontal="right"))
+    put(ws, f"{c}{S_LOW}", f'=IF(COUNT({yr_slice(R_OMIN, c)})=0,"",MIN({yr_slice(R_OMIN, c)}))', fmt=NUM)
+    put(ws, f"{c}{S_LOWM}", f'=IF({c}{S_LOW}="","",INDEX({CFR(R_D)},({c}$2-1)*12+MATCH({c}{S_LOW},{yr_slice(R_OMIN, c)},0)))', fmt=DATE, al=Alignment(horizontal="right"))
     put(ws, f"{c}{S_DAYS}", f"=IF(Summary!{c}$24=0,0,{c}{S_TOT}/(Summary!{c}$24/365))", fmt="0")
 # --- bridge from P&L to cash
 S_BR = S_DAYS + 2
@@ -1091,7 +1128,7 @@ _k = lambda c: f'TEXT({c}/1000,"+$#,##0;-$#,##0")&"k"'
 put(ws, "A40", '="Sensitivity of "&C5&" net revenue (approx.):  +1% tuition "&' + _k("B58") + '&"   |   +10 students "&' + _k("B59*10") + '&"   |   -10 students "&' + _k("-B59*10") + '&"   |   +1 FTE "&' + _k("B60"),
     Font(name=FONT, size=9, bold=True, color="1F3864"))
 put(ws, "A46", "Overall status", f_bold)
-put(ws, "B46", '=IF(AND(ABS(B44)<1,ABS(B45)<1,ABS(B47)<1,ABS(B48)<1,B49=0,B50=0,B52=0,B53=0),"OK - ties to QuickBooks"&IF(B51>0," ("&B51&" FY27 override(s) in use)",""),"CHECK - see rows 44-53 on this tab")', f_bold)
+put(ws, "B46", '=IF(AND(ABS(B44)<1,ABS(B45)<1,ABS(B47)<1,ABS(B48)<1,B49=0,B50=0,B52=0,B53=0,Rollover!$C$3=0),"OK - ties to QuickBooks"&IF(B51>0," ("&B51&" FY27 override(s) in use)",""),"CHECK - see rows 44-53 on this tab and the Rollover tab")', f_bold)
 ws.conditional_formatting.add("B46", FormulaRule(formula=['LEFT(B46,2)="OK"'], font=Font(name=FONT, bold=True, color="00803C")))
 ws.conditional_formatting.add("B46", FormulaRule(formula=['LEFT(B46,5)="CHECK"'], font=Font(name=FONT, bold=True, color="C00000")))
 ws.print_area = "A1:H41"
@@ -1548,7 +1585,7 @@ dsrc = dict(
     scen={nm: dict(net=[srow(j, 3, c) for c in SC], cash=[srow(j, 4, c) for c in SC], enroll=[srow(j, 0, c) for c in SC],
                    low=[srow(j, 5, c) for c in SC]) for j, nm in enumerate(SCEN)},
     sens="Summary!A40",
-    foot="Selected scenario: live model. Scenario comparison: saved snapshots (Scenarios tab). Net revenue includes any strategic plan initiatives.")
+    foot="Shows the active scenario (set on Inputs); saved scenario comparisons are on the Scenarios tab. Net revenue includes any strategic plan initiatives.")
 make_dashboard(wsD, dsrc)
 wb.active = 0
 
@@ -1559,7 +1596,8 @@ slot_txt = ", ".join(c + "1" for c in SLOT_L)
 txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "TABS",
        "  Dashboard        One-page board summary: watch list, key metrics, four charts, five-year outlook and scenario comparison (prints on one portrait page).",
-       "  Scenarios        Live results for the active scenario plus saved snapshots of Base / Downside / Upside that feed the Dashboard comparison.",
+       "  Scenarios        Live results for the active scenario plus saved snapshots of Base / Downside / Upside for side-by-side comparison (the Dashboard shows the active scenario only).",
+       "  Rollover         Live checks that the pasted budget, actuals, enrollment history and cash-balance date match the fiscal year on Inputs, plus the roll-forward steps.",
        "  Summary row 40   One-line sensitivity of first-forecast-year net revenue: +1% tuition, +/-10 students, +1 FTE (first-order estimates; the FTE cost is an Inputs assumption - confirm it).",
        "  Summary          One-page print view by QuickBooks Major Category, key metrics, and the model checks (rows 43-57, not printed). FY27 is the approved budget; FY28-FY32 are the forecast.",
        "  Multi-Year View Prior-year actuals, the approved current budget and the five forecast years side by side: by major category, key metrics, and by account.",
@@ -1567,7 +1605,7 @@ txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "  Enrollment       FY27 enrollment comes from the latest history column. One retention rate (all grades, all forecast years) plus five columns of new students by grade drive FY28-FY32. Includes history, net progression and suggestions.",
        "  Forecast Detail  One row per QuickBooks account: FY27 (QuickBooks budget or your override), a forecast method for FY28+, and cash timing.",
        "  Trend            Prior-year actuals by category and by account, four trend methods, and a recommended next-year budget per line.",
-       "  Cash Flow        Monthly cash flow, 60 months (5 fiscal years, July-June).",
+       "  Cash Flow        Monthly cash flow, 72 months (six fiscal years, July-June). Cash balances are anchored at the balance date set on Inputs; earlier months are shaded budget estimates.",
        "  CF Summary       Annual cash flow, low-point cash, days cash on hand and the bridge from P&L net revenue to cash flow.",
        "  QB Import        Paste the QuickBooks budget export here (A1). Helper formulas in D:I map every account to its Major Category.",
        "  Actuals Import   Five paste slots (" + slot_txt + ") for prior-year QuickBooks exports; the fiscal year of each slot is set on Inputs.",
@@ -1593,7 +1631,8 @@ txt = ["FIVE-YEAR FORECAST MODEL - READ ME", "",
        "  4. Trend: review the category trends and the four methods per account (Last Actual, Average, Linear Trend, Growth); pick a default on Inputs or override per line.",
        "  5. To budget from the recommendation, set a line's method on Forecast Detail to Trend. Actuals must use the same account numbers / category headers as the budget export.", "",
        "ROLLING FORWARD TO THE NEXT YEAR",
-       "  1. Inputs: change the first fiscal year-end date (all labels follow; the first column is always the approved budget year).  2. QB Import: paste the new budget.  3. Actuals: paste the year just ended into the newest slot and set its year.",
+       "  Fastest: build_model.py <new budget export> <new workbook> --carry <this workbook> --actuals ... --enrollment ... carries every assumption forward and shifts by-year inputs left (see the Rollover tab).",
+       "  By hand: 1. Inputs: change the first fiscal year-end date (all labels follow; the first column is always the approved budget year).  2. QB Import: paste the new budget.  3. Actuals: paste the year just ended into the newest slot and set its year.",
        "  4. Enrollment: add the new year to the history (shift the columns left) and re-enter rates.  5. Update opening balances and review the methods and manual amounts on Forecast Detail.", "",
        "FORECAST METHODS (Forecast Detail column E)",
        "  Flat              Same as prior year.",
@@ -1620,5 +1659,35 @@ heads = ("TABS", "SCENARIOS", "COLOUR", "FY27", "HOW", "UPDATING", "USING", "ROL
 for i, t in enumerate(txt, start=1):
     put(ws, f"A{i}", t, f_title if i == 1 else (f_bold if t.startswith(heads) else f_norm))
 
+if OLDWB:
+    _spec = dict(s=SHIFT, year_cols=YC, tuit_row=9,
+                 skip=[f"C{R_END}", "C19"] + [f"C{AY1+k}" for k in range(5)],
+                 shift=[([9, 10, 11, 12, 13], YC),   # the input rows (R_TUIT.. now point at the effective rows)
+                        (list(range(IT1, IT2 + 1)), [L(5 + j) for j in range(NYR)]), (list(range(IT1, IT2 + 1)), [L(5 + NYR + j) for j in range(NYR)]),
+                        (list(range(CP1, CP2 + 1)), YC), ([RF1, RF2], YC)],
+                 enr=dict(ret=f"B{R_RET}", new_rows=range(AS1, AS1 + 16), new_cols=SC[1:], rate_rows=range(RT1, RT1 + 16), rate_col="B",
+                          hist_hdr=HR_H, hist_rows=range(HR1, HR1 + 15), hist_cols=[L(2 + c) for c in range(10)]),
+                 fd=dict(r1=D1, r2=DL, copy=["E", "F", FD_GRP], manual=FD_MAN), have_hist=bool(ENR_PATH))
+    for _l in _carry.apply(wb, OLDWB, _spec):
+        print("carry:", _l)
+make_rollover(wsRO, dict(
+    fy_end=f"YEAR(Inputs!$C${R_END})", fy_end_date=f"Inputs!$C${R_END}", fy_start=f"Inputs!$C${R_START}", bal_date=f"Inputs!$B${R_OBK}",
+    budget_stamp=stamp_expr("QB Import", "A"),
+    slots=[(f"Inputs!$C${AY1+k}", stamp_expr("Actuals Import", SLOT_L[k])) for k in range(5)],
+    enr_latest=f"IFERROR(VALUE(LEFT(Enrollment!K{HR_H},4))+1,0)",
+    steps=["ROLLING TO THE NEXT BUDGET YEAR (when the new budget is approved):",
+           "  1. Easiest: regenerate with the roll-forward tool (keeps your assumptions, shifts every by-year input one year left):",
+           "       python3 build_model.py <new budget export> <new workbook> --carry <this workbook> --actuals <year>=<file> ... --enrollment <history file>",
+           "  2. Or by hand: Inputs C5 = new first fiscal year-end; paste the new budget on QB Import; paste the year just ended into the newest actuals slot (set its year);",
+           "       add the new year to the Enrollment history (shift the columns left, enter the new latest column); update the cash balances and their date.",
+           "  3. By-year inputs do NOT move on their own. Shift them left one column (the old second year becomes the first): growth rates, strategic initiatives, capital projects,",
+           "       reserve funding, new students by grade, Manual amounts on Forecast Detail, tuition rates by grade (enter the approved rates); clear FY27-style overrides.",
+           "  4. Every check above should read OK and Summary A3 should read 'OK - ties to QuickBooks'.", "",
+           "DURING THE YEAR: enter the latest bank/reserve balances and their month-end date on Inputs (Opening cash & reserve balances). Months up to that date stay on the",
+           "Cash Flow tab as budget-based estimates (shaded); the balance you enter is exact at that date and every later month rolls forward from it."]))
+wsRO["F1"] = _carry.LAYOUT
+wsRO["F1"].font = Font(name=FONT, size=8, color="BFBFBF")
+skip_ro = ("Building fees drop", "tuition increases 5%", "corporate sponsors")
+dynamize(wb, skip_sheets=("QB Import", "Actuals Import", "Actuals Map", "Rollover"), skip_text=skip_ro)
 wb.save(OUT)
 print("saved", OUT, "lines:", len(lines))
